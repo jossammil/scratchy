@@ -83,6 +83,7 @@ reference:
       - run_sketch_studio
   - title: Slides
     contents:
+      - read_scratchy_project
       - use_excalidraw_slides
       - exc_slides_pdf
       - exc_pptx
