@@ -15,6 +15,8 @@
 #'   library file.
 #'
 #' @param library Library name, such as `"emojis"` or `"stick-figures"`.
+#' @param query Optional case-insensitive text filter matched against sticker
+#'   `name`, `library` and `sticker` identifier.
 #' @return `exc_stickers()`: a data frame with one row per sticker
 #'   (`library`, `item`, `name`, `sticker`). Use the `sticker` column with
 #'   `exc_sticker()`.
@@ -22,7 +24,8 @@
 #' @examples
 #' head(exc_stickers())
 #' exc_stickers("stick-figures")
-exc_stickers <- function(library = NULL) {
+#' exc_stickers(query = "heart")
+exc_stickers <- function(library = NULL, query = NULL) {
   man <- sticker_manifest()
   libs <- library %||% man$library
   unknown <- setdiff(libs, man$library)
@@ -34,7 +37,13 @@ exc_stickers <- function(library = NULL) {
                sticker = paste0(lib, ":", ifelse(nzchar(nm), nm, seq_along(items))),
                stringsAsFactors = FALSE)
   })
-  do.call(rbind, rows)
+  out <- do.call(rbind, rows)
+  if (!is.null(query) && nzchar(query)) {
+    keep <- grepl(query, paste(out$library, out$name, out$sticker), ignore.case = TRUE)
+    out <- out[keep, , drop = FALSE]
+    rownames(out) <- NULL
+  }
+  out
 }
 
 sticker_manifest <- function() {

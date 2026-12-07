@@ -11,12 +11,14 @@ exc_pptx(
   vector = TRUE,
   text = c("outline", "font"),
   template = NULL,
-  scale = 2
+  scale = 2,
+  notes = NULL
 )
 }
 \arguments{
-\item{x}{An \code{exc_scene}, a ggplot, a \code{\link[=sketch]{sketch()}}, or a list of these. A
-scene with frames becomes one slide per frame.}
+\item{x}{An \code{exc_scene}, a \code{scratchy_project} (from \code{\link[=read_scratchy_project]{read_scratchy_project()}}),
+a ggplot, a \code{\link[=sketch]{sketch()}}, or a list of these. A scene with frames becomes one
+slide per frame.}
 
 \item{path}{Output \code{.pptx} file.}
 
@@ -31,6 +33,8 @@ PNG pictures (\code{FALSE}).}
 \item{template}{Optional \code{.pptx}/\code{.potx} file to use as the template.}
 
 \item{scale}{Pixel density for pictures when \code{vector = FALSE}.}
+
+\item{notes}{Optional character vector of PowerPoint speaker notes (recycled).}
 }
 \value{
 \code{path}, invisibly.

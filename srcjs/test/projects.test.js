@@ -10,6 +10,8 @@ import {
   setNodeFlag,
   appendText,
   removeBlock,
+  stripMarkers,
+  reattachMarkers,
 } from "../src/workspace/projects/markdown.js";
 import {
   projectScene,
@@ -17,6 +19,8 @@ import {
   cloneScene,
   adoptText,
 } from "../src/workspace/presentations/layout.js";
+import { toHex6, planSlideLayers } from "../src/workspace/presentations/export.js";
+import { buildQuartoSource } from "../src/workspace/presentations/quarto.js";
 import { emptyScene, packScene } from "../src/workspace/model.js";
 import { createBackup, readBackup } from "../src/workspace/backup.js";
 import { unzipSync, strFromU8 } from "fflate";
@@ -181,4 +185,108 @@ test("project ZIP carries ordinary Markdown, nested canvases and complete recove
   assert.equal(Object.keys(files).filter((p) => p.startsWith("canvases/")).length, 2);
   assert.ok(Object.keys(files).some((p) => /canvases\/Parent--[^/]+\/Child--/.test(p)));
   assert.equal((await readBackup(zip)).projects[0].nodes[1].parentId, nodes[0].id);
+});
+
+test("rich Markdown supports Mermaid fences, pipe tables, blockquotes and Clean View round-trip", () => {
+  const md = [
+    "---",
+    "title: Rich deck",
+    "---",
+    "",
+    "# Visuals",
+    "",
+    "> Key callout note",
+    "",
+    "| Metric | Value |",
+    "| --- | --- |",
+    "| Speed | Fast |",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "  A --> B",
+    "```",
+  ].join("\n");
+  const parsed = parseMaster(md, { assignIds: true });
+  const kinds = parsed.nodes[0].blocks.map((b) => b.kind);
+  assert.deepEqual(kinds, ["blockquote", "table", "mermaid"]);
+  assert.equal(parsed.nodes[0].blocks[1].table.headers.length, 2);
+  assert.equal(parsed.nodes[0].blocks[1].table.rows[0][1], "Fast");
+
+  // Clean View strips ID markers and re-attaches them across prose edits.
+  const clean = stripMarkers(parsed.source);
+  assert.ok(!clean.includes("<!-- scratchy:"));
+  const editedClean = clean.replace("Key callout note", "Updated callout");
+  const reattached = reattachMarkers(editedClean, parsed.source);
+  const reparsed = parseMaster(reattached);
+  assert.equal(reparsed.nodes[0].id, parsed.nodes[0].id);
+  assert.equal(reparsed.nodes[0].blocks[0].id, parsed.nodes[0].blocks[0].id);
+
+  // Projecting blockquote, table and Mermaid into Excalidraw shapes.
+  const mermaidMock = {
+    [parsed.nodes[0].blocks[2].id]: {
+      elements: [{ id: "m1", type: "rectangle", x: 10, y: 10, width: 120, height: 60, isDeleted: false }],
+      files: {},
+    },
+  };
+  const scene = projectScene("proj", parsed.nodes[0], emptyScene(), { mermaidScenes: mermaidMock });
+  assert.ok(scene.elements.some((e) => binding(e)?.kind === "blockquote" && e.type === "rectangle"));
+  assert.ok(scene.elements.some((e) => binding(e)?.kind === "table" && e.type === "rectangle"));
+  assert.ok(scene.elements.some((e) => binding(e)?.kind === "mermaid" && e.type === "rectangle"));
+});
+
+test("layout clears removed links, bumps renamed frame versionNonce, and clones secondary frames safely", () => {
+  const p = parseMaster("# Slide\n\nRead [docs](https://example.com).", { assignIds: true });
+  const s1 = projectScene("proj", p.nodes[0]);
+  const textEl = s1.elements.find((e) => binding(e)?.kind === "paragraph");
+  assert.equal(textEl.link, "https://example.com");
+
+  const noLink = parseMaster(p.source.replace("[docs](https://example.com)", "Plain text"));
+  const s2 = projectScene("proj", noLink.nodes[0], s1);
+  assert.equal(s2.elements.find((e) => e.id === textEl.id).link, null);
+
+  const renamed = parseMaster(renameNode(noLink.source, p.nodes[0].id, "Renamed slide"));
+  const s3 = projectScene("proj", renamed.nodes[0], s2);
+  assert.equal(s3.elements[0].name, "Renamed slide");
+  assert.notEqual(s3.elements[0].versionNonce, s2.elements[0].versionNonce);
+
+  s3.elements.push({ id: "user-frame", type: "frame", x: 100, y: 100, width: 200, height: 150, isDeleted: false });
+  const cloned = cloneScene(s3, "proj2", "newNode");
+  const frames = cloned.elements.filter((e) => e.type === "frame");
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].id, "slide_newNode");
+  assert.notEqual(frames[1].id, "slide_newNode");
+});
+
+test("PPTX helpers normalize colors and batch non-overlapping raster layers; Quarto builds qmd", () => {
+  assert.equal(toHex6("#fff"), "ffffff");
+  assert.equal(toHex6("transparent", "1e1e1e"), "1e1e1e");
+  assert.equal(toHex6("#1971C2"), "1971c2");
+
+  const frame = { id: "slide_1", type: "frame", x: 0, y: 0, width: 1280, height: 720 };
+  const els = [
+    frame,
+    { id: "r1", type: "rectangle", x: 20, y: 20, width: 100, height: 60 },
+    { id: "t1", type: "text", x: 30, y: 30, width: 80, height: 30, text: "A" },
+    { id: "r2", type: "rectangle", x: 300, y: 20, width: 100, height: 60 },
+    { id: "t2", type: "text", x: 310, y: 30, width: 80, height: 30, text: "B" },
+    { id: "overlay", type: "ellipse", x: 25, y: 25, width: 90, height: 40 },
+  ];
+  const layers = planSlideLayers(els, frame);
+  const rasters = layers.filter((l) => l.kind === "raster");
+  assert.equal(rasters.length, 2);
+  assert.deepEqual(
+    rasters[0].elements.map((e) => e.id),
+    ["r1", "r2"],
+  );
+  assert.deepEqual(
+    rasters[1].elements.map((e) => e.id),
+    ["overlay"],
+  );
+
+  const qmd = buildQuartoSource({ title: "My Talk", slides: [{ node: { title: "Intro" } }] }, [
+    "slides/01-Intro.svg",
+  ]);
+  assert.match(qmd, /excalidraw-revealjs/);
+  assert.match(qmd, /## Intro/);
+  assert.match(qmd, /slides\/01-Intro\.svg/);
 });

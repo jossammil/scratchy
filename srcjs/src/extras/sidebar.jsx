@@ -5,7 +5,15 @@ import { Sidebar, CaptureUpdateAction, exportToSvg, restoreElements } from "@exc
 import { presets, restyleElements } from "./restyle.js";
 import { animateSvg } from "./animate.js";
 import { toObsidian } from "./obsidian.js";
-import { stickerIndex, stickerLibrary, peepOptions, peepSvg, svgImageScene } from "./assets.js";
+import {
+  stickerIndex,
+  stickerLibrary,
+  stickerLibraryItems,
+  stickerItemScene,
+  peepOptions,
+  peepSvg,
+  svgImageScene,
+} from "./assets.js";
 
 export const SIDEBAR = "scratchy";
 
@@ -20,10 +28,18 @@ const CSS = `
 .exr-pane textarea{width:100%;min-height:8rem;font-family:var(--ui-font-mono,monospace);font-size:.8rem;box-sizing:border-box}
 .exr-list{display:flex;flex-direction:column;gap:.35rem}
 .exr-item{display:flex;justify-content:space-between;gap:.5rem;align-items:center}
+.exr-pack-link{cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}
+.exr-pack-link:hover{color:var(--color-primary,#6965db)}
 .exr-item small{display:block;color:var(--color-gray-60,#868e96)}
 .exr-msg{font-size:.8rem;color:var(--color-gray-60,#868e96)}
 .exr-msg.exr-err{color:var(--color-danger,#e03131)}
 .exr-presets{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.exr-sticker-search{width:100%;box-sizing:border-box}
+.exr-sticker-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
+.exr-sticker-tile{display:flex;flex-direction:column;align-items:center;gap:.25rem;padding:.35rem !important;text-align:center}
+.exr-sticker-preview{width:100%;height:52px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.exr-sticker-preview svg{max-width:100%;max-height:100%;width:auto;height:auto}
+.exr-sticker-name{font-size:.7rem;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .exr-sidebar .sidebar-triggers{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .exr-sidebar .sidebar-tab-trigger{font-size:.8rem;height:auto;padding:.3rem .55rem;width:auto}
 `;
@@ -53,27 +69,167 @@ const selectedIds = (api) => {
   return ids;
 };
 
+function StickerTile({ item, onInsert }) {
+  const [svgHtml, setSvgHtml] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    exportToSvg({
+      elements: item.elements,
+      appState: { exportBackground: false, viewBackgroundColor: "transparent" },
+      files: {},
+      exportPadding: 4,
+    })
+      .then((svg) => {
+        if (!cancelled) setSvgHtml(svg.outerHTML);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [item]);
+  return (
+    <button
+      type="button"
+      className="exr-sticker-tile"
+      title={`Insert ${item.name} (${item.libTitle})`}
+      onClick={() => onInsert(item)}
+    >
+      <span
+        className="exr-sticker-preview"
+        dangerouslySetInnerHTML={{ __html: svgHtml }}
+      />
+      <span className="exr-sticker-name">{item.name}</span>
+    </button>
+  );
+}
+
 function Stickers({ ctrl, base }) {
   const [libs, setLibs] = useState(null);
+  const [query, setQuery] = useState("");
+  const [activeLib, setActiveLib] = useState("");
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
   useEffect(() => { stickerIndex(base).then(setLibs, (e) => setMsg(e.message)); }, [base]);
-  const add = async (lib) => {
+
+  useEffect(() => {
+    if (!libs) return;
+    const q = query.trim().toLowerCase();
+    if (!q && !activeLib) {
+      setItems([]);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    const targetLibs = activeLib
+      ? libs.filter((l) => l.library === activeLib)
+      : libs.filter(
+          (l) =>
+            `${l.title} ${l.library} ${l.description || ""}`.toLowerCase().includes(q) ||
+            (l.items || []).some((it) => it.name.toLowerCase().includes(q)),
+        );
+    Promise.all(
+      targetLibs.slice(0, 6).map(async (lib) => {
+        const loaded = await stickerLibraryItems(base, lib.file);
+        const libMatches = !q || `${lib.title} ${lib.library} ${lib.description || ""}`.toLowerCase().includes(q);
+        return loaded
+          .filter((it) => !q || libMatches || it.name.toLowerCase().includes(q))
+          .map((it) => ({ ...it, library: lib.library, libTitle: lib.title }));
+      }),
+    )
+      .then((groups) => {
+        if (!cancelled) {
+          setItems(groups.flat().slice(0, 36));
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setMsg(e.message);
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [libs, base, query, activeLib]);
+
+  const addPack = async (lib) => {
     try {
       await ctrl.api.updateLibrary({ libraryItems: stickerLibrary(base, lib.file), merge: true, openLibraryMenu: true });
     } catch (e) { setMsg(e.message); }
   };
+  const insertOne = async (item) => {
+    try {
+      await ctrl.add(stickerItemScene(item.elements), { placement: "right" });
+      setMsg(`Inserted ${item.name}.`);
+    } catch (e) { setMsg(e.message); }
+  };
+  const filteredLibs = (libs || []).filter((lib) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      `${lib.title} ${lib.library} ${lib.description || ""} ${lib.author || ""}`.toLowerCase().includes(q) ||
+      (lib.items || []).some((it) => it.name.toLowerCase().includes(q))
+    );
+  });
+
   return (
     <div className="exr-pane">
-      <div className="exr-msg">Add a library, then drag its stickers from the Library onto the canvas.</div>
-      {msg && <div className="exr-msg exr-err">{msg}</div>}
-      <div className="exr-list">
-        {(libs || []).map((lib) => (
-          <div className="exr-item" key={lib.library}>
-            <span>{lib.title}<small>{lib.author}</small></span>
-            <button onClick={() => add(lib)}>Add</button>
+      <input
+        type="text"
+        className="exr-sticker-search"
+        aria-label="Search stickers"
+        placeholder="Search stickers (e.g. heart, star, R, chart)…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {activeLib ? (
+        <div className="exr-row">
+          <button type="button" onClick={() => setActiveLib("")}>← All packs</button>
+          <span className="exr-msg">{libs?.find((l) => l.library === activeLib)?.title}</span>
+        </div>
+      ) : null}
+      {loading && <div className="exr-msg">Loading stickers…</div>}
+      {items.length > 0 && (
+        <div className="exr-sticker-grid">
+          {items.map((it) => (
+            <StickerTile key={`${it.library}-${it.index}`} item={it} onInsert={insertOne} />
+          ))}
+        </div>
+      )}
+      {!activeLib && (
+        <>
+          <div className="exr-msg">
+            {query.trim()
+              ? "Click a sticker above to insert it, or browse a pack:"
+              : "Search above, browse a pack, or add a whole library to Excalidraw's Library."}
           </div>
-        ))}
-      </div>
+          <div className="exr-list">
+            {filteredLibs.map((lib) => (
+              <div className="exr-item" key={lib.library}>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="exr-pack-link"
+                  title={`Browse stickers in ${lib.title}`}
+                  onClick={() => setActiveLib(lib.library)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setActiveLib(lib.library);
+                    }
+                  }}
+                >
+                  {lib.title}<small>{lib.author}</small>
+                </span>
+                <button type="button" onClick={() => addPack(lib)}>Add</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {msg && <div className={`exr-msg${msg.startsWith("Inserted") ? "" : " exr-err"}`}>{msg}</div>}
     </div>
   );
 }

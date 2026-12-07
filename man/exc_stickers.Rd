@@ -6,7 +6,7 @@
 \alias{exc_sticker_sheet}
 \title{Stickers: hand-drawn icons, people and doodles}
 \usage{
-exc_stickers(library = NULL)
+exc_stickers(library = NULL, query = NULL)
 
 exc_sticker(scene, sticker, x = 0, y = 0, width = NULL, ..., panel = 1)
 
@@ -14,6 +14,9 @@ exc_sticker_sheet(library, columns = 6)
 }
 \arguments{
 \item{library}{Library name, such as \code{"emojis"} or \code{"stick-figures"}.}
+
+\item{query}{Optional case-insensitive text filter matched against sticker
+\code{name}, \code{library} and \code{sticker} identifier.}
 
 \item{scene}{An \code{exc_scene} to add the sticker to.}
 
@@ -61,4 +64,5 @@ library file.
 \examples{
 head(exc_stickers())
 exc_stickers("stick-figures")
+exc_stickers(query = "heart")
 }

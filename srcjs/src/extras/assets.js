@@ -14,6 +14,73 @@ export async function stickerLibrary(base, file) {
   return new Blob([await res.text()], { type: "application/vnd.excalidrawlib+json" });
 }
 
+const libraryItemCache = new Map();
+
+/** Parses a bundled .excalidrawlib into individual sticker entries [{ index, name, elements }]. */
+export async function stickerLibraryItems(base, file) {
+  const url = new URL(file, base).href;
+  if (libraryItemCache.has(url)) return libraryItemCache.get(url);
+  const task = fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`${file} could not be loaded.`);
+      const raw = await res.json();
+      const list = raw.libraryItems || raw.library || [];
+      return list.map((entry, index) => {
+        const elements = (Array.isArray(entry) ? entry : entry.elements || []).filter((e) => !e.isDeleted);
+        const textHint = elements.find((e) => e.type === "text" && e.text?.trim())?.text?.trim()?.slice(0, 40) || "";
+        return {
+          index,
+          name: (!Array.isArray(entry) && entry.name) || textHint || `#${index + 1}`,
+          elements,
+        };
+      });
+    })
+    .catch((err) => {
+      libraryItemCache.delete(url);
+      throw err;
+    });
+  libraryItemCache.set(url, task);
+  return task;
+}
+
+/** Clones a sticker's elements with fresh IDs and normalized origin for ctrl.add(). */
+export function stickerItemScene(elements) {
+  const live = (elements || []).filter((e) => !e.isDeleted);
+  if (!live.length) return { elements: [], files: {} };
+  const minX = Math.min(...live.map((e) => e.x || 0));
+  const minY = Math.min(...live.map((e) => e.y || 0));
+  const ids = new Map(live.map((e) => [e.id, randomId()]));
+  const groups = new Map();
+  const groupId = randomId();
+  const mapGroup = (g) => {
+    if (!groups.has(g)) groups.set(g, randomId());
+    return groups.get(g);
+  };
+  return {
+    elements: live.map((e) => {
+      const copy = {
+        ...structuredClone(e),
+        id: ids.get(e.id),
+        x: (e.x || 0) - minX,
+        y: (e.y || 0) - minY,
+        groupIds: [...new Set([...(e.groupIds || []).map(mapGroup), groupId])],
+      };
+      if (copy.containerId) copy.containerId = ids.get(copy.containerId) || null;
+      if (copy.boundElements) {
+        copy.boundElements = copy.boundElements
+          .map((b) => ({ ...b, id: ids.get(b.id) }))
+          .filter((b) => b.id);
+      }
+      for (const key of ["startBinding", "endBinding"]) {
+        if (copy[key]?.elementId && ids.has(copy[key].elementId))
+          copy[key] = { ...copy[key], elementId: ids.get(copy[key].elementId) };
+      }
+      return copy;
+    }),
+    files: {},
+  };
+}
+
 let dicebear = null;
 const loadDicebear = () => (dicebear ||= Promise.all([import("@dicebear/core"), import("@dicebear/open-peeps")]));
 

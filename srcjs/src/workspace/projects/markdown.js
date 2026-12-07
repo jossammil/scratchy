@@ -8,16 +8,47 @@ import { uid } from "../model.js";
 const markerRE = /^<!-- scratchy:(node|block) ([\w-]+)(?: ([\w -]+))? -->$/;
 export const marker = (kind, id, flag = "") =>
   `<!-- scratchy:${kind} ${id}${flag ? ` ${flag}` : ""} -->`;
-const plain = (n) => n.value ?? (n.children || []).map(plain).join(n.type === "list" ? "\n" : "");
+const plain = (n) =>
+  n.value ??
+  (n.children || [])
+    .map(plain)
+    .join(n.type === "list" || n.type === "blockquote" ? "\n" : "");
 const display = (n) =>
   n.type === "list"
     ? n.children
         .map((item, i) => `${n.ordered ? `${(n.start || 1) + i}.` : "•"} ${plain(item)}`)
         .join("\n")
-    : n.type === "image"
-      ? n.alt || "Image"
-      : plain(n);
+    : n.type === "blockquote"
+      ? (n.children || []).map(display).join("\n")
+      : n.type === "image"
+        ? n.alt || "Image"
+        : plain(n);
 const links = (n) => [...(n.type === "link" ? [n.url] : []), ...(n.children || []).flatMap(links)];
+
+/** Parses a simple GFM pipe table paragraph into { headers, rows }, or null. */
+export function parsePipeTable(markdown) {
+  const lines = String(markdown || "")
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => l.trim());
+  if (lines.length < 2) return null;
+  if (!lines[0].includes("|") || !/^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(lines[1]))
+    return null;
+  const splitRow = (line) => {
+    const trimmed = line.replace(/^\|/, "").replace(/\|$/, "");
+    return trimmed.split("|").map((cell) => cell.trim());
+  };
+  const headers = splitRow(lines[0]);
+  const sep = splitRow(lines[1]);
+  if (headers.length < 2 || sep.length !== headers.length) return null;
+  const rows = [];
+  for (const line of lines.slice(2)) {
+    if (!line.includes("|")) return null;
+    const cells = splitRow(line);
+    rows.push(headers.map((_, i) => cells[i] ?? ""));
+  }
+  return { headers, rows };
+}
 function frontMatter(source) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
   if (/^---\r?\n/.test(source) && !match) throw new Error("The YAML front matter is not closed.");
@@ -116,20 +147,32 @@ export function parseMaster(source, { assignIds = false } = {}) {
         ast.type === "paragraph" && ast.children.length === 1 && ast.children[0].type === "image"
           ? ast.children[0]
           : null;
+      const mermaid = ast.type === "code" && ast.lang?.toLowerCase() === "mermaid";
+      const table = !image && ast.type === "paragraph" ? parsePipeTable(entry.markdown) : null;
       const supported =
-        ["paragraph", "list", "code"].includes(ast.type) &&
-        !(
-          ast.type === "list" &&
-          ast.children.some((item) => item.children.some((child) => child.type !== "paragraph"))
-        );
+        Boolean(table) ||
+        ["paragraph", "list", "code", "blockquote"].includes(ast.type) &&
+          !(
+            ast.type === "list" &&
+            ast.children.some((item) => item.children.some((child) => child.type !== "paragraph"))
+          );
       if (!supported) warnings.push(`The ${ast.type} block is preserved as source text.`);
-      if (/^\s*\|.*\|/m.test(entry.markdown) || /\$\$/.test(entry.markdown))
-        warnings.push("Tables and equations are shown as source text in this release.");
+      if (/\$\$/.test(entry.markdown))
+        warnings.push("Equations are shown as source text in this release.");
       current.blocks.push({
         ...entry,
-        kind: image ? "image" : supported ? ast.type : "unsupported",
+        kind: image
+          ? "image"
+          : mermaid
+            ? "mermaid"
+            : table
+              ? "table"
+              : supported
+                ? ast.type
+                : "unsupported",
         text: image ? image.alt || "Image" : supported ? display(ast) : entry.markdown,
         url: image?.url,
+        table: table || undefined,
         links: [...new Set(links(ast))],
         supported,
       });
@@ -222,8 +265,17 @@ export function setBlockText(source, nodeId, blockId, text) {
     block = node?.blocks.find((b) => b.id === blockId);
   if (!block) return appendText(source, nodeId, text, blockId);
   let ast = structuredClone(block.ast);
-  if (block.kind === "code") ast.value = text;
-  else if (block.kind === "list") {
+  if (block.kind === "code" || block.kind === "mermaid") ast.value = text;
+  else if (block.kind === "blockquote") {
+    ast.children = text.split(/\n{2,}/).map((para, i) =>
+      editInline(
+        ast.children[i]?.type === "paragraph"
+          ? ast.children[i]
+          : { type: "paragraph", children: [] },
+        para,
+      ),
+    );
+  } else if (block.kind === "list") {
     ast.children = text.split("\n").map((line, i) => {
       const value = line.replace(/^\s*(?:[•*+-]|\d+[.)])\s+/, ""),
         old = ast.children[i];
@@ -310,4 +362,81 @@ export function duplicateNode(source, id) {
   const copy = parseMaster(segment).nodes[0];
   segment = renameNode(segment, copy.id, `${r.node.title} copy`);
   return replace(source, r.end, r.end, `\n${segment}\n`);
+}
+
+const markerLineRE = /^<!-- scratchy:(node|block) [\w-]+(?: [\w -]+)? -->\r?\n?/gm;
+
+/** Removes Scratchy ID comments for Clean View editing. */
+export function stripMarkers(source) {
+  return String(source || "").replace(markerLineRE, "");
+}
+
+/**
+ * Re-attaches stable Scratchy ID comments from originalSource onto edited clean
+ * Markdown so headings and unchanged blocks keep their canvas identities.
+ */
+export function reattachMarkers(cleanSource, originalSource) {
+  if (/<!-- scratchy:(node|block) /.test(cleanSource)) return cleanSource;
+  let orig, clean;
+  try {
+    orig = parseMaster(originalSource);
+    clean = parseMaster(cleanSource);
+  } catch {
+    return cleanSource;
+  }
+  const usedNodes = new Set();
+  const nodeMatches = new Map();
+  // Pass 1: exact title match
+  for (let i = 0; i < clean.nodes.length; i++) {
+    const cn = clean.nodes[i];
+    const match = orig.nodes.find((on) => !usedNodes.has(on.id) && on.title === cn.title);
+    if (match) {
+      usedNodes.add(match.id);
+      nodeMatches.set(i, match);
+    }
+  }
+  // Pass 2: positional fallback for renamed headings at the same index
+  for (let i = 0; i < clean.nodes.length; i++) {
+    if (nodeMatches.has(i)) continue;
+    const candidate = orig.nodes[i];
+    if (candidate && !usedNodes.has(candidate.id)) {
+      usedNodes.add(candidate.id);
+      nodeMatches.set(i, candidate);
+    }
+  }
+  const inserts = [];
+  for (let i = 0; i < clean.nodes.length; i++) {
+    const cn = clean.nodes[i];
+    const on = nodeMatches.get(i);
+    if (!on) continue;
+    inserts.push({ start: cn.start, text: `${marker("node", on.id, on.flag)}\n` });
+    const usedBlocks = new Set();
+    const blockMatches = new Map();
+    for (let j = 0; j < cn.blocks.length; j++) {
+      const cb = cn.blocks[j];
+      const match = on.blocks.find(
+        (ob) => !usedBlocks.has(ob.id) && ob.kind === cb.kind && ob.markdown === cb.markdown,
+      );
+      if (match) {
+        usedBlocks.add(match.id);
+        blockMatches.set(j, match);
+      }
+    }
+    for (let j = 0; j < cn.blocks.length; j++) {
+      if (blockMatches.has(j)) continue;
+      const candidate = on.blocks[j];
+      if (candidate && !usedBlocks.has(candidate.id) && candidate.kind === cn.blocks[j].kind) {
+        usedBlocks.add(candidate.id);
+        blockMatches.set(j, candidate);
+      }
+    }
+    for (let j = 0; j < cn.blocks.length; j++) {
+      const ob = blockMatches.get(j);
+      if (ob) inserts.push({ start: cn.blocks[j].start, text: `${marker("block", ob.id, ob.flag)}\n` });
+    }
+  }
+  let out = cleanSource;
+  for (const ins of inserts.sort((a, b) => b.start - a.start))
+    out = out.slice(0, ins.start) + ins.text + out.slice(ins.start);
+  return out;
 }

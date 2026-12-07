@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { toObsidian, fromObsidian, isObsidian } from "../src/extras/obsidian.js";
 import { presets, restyleElements } from "../src/extras/restyle.js";
+import { stickerItemScene } from "../src/extras/assets.js";
 
 const fixture = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
 
@@ -59,4 +60,17 @@ test("presets match the R package and restyle like exc_restyle()", () => {
   const only = restyleElements(els, "xkcd", new Set(["r"])).elements;
   assert.equal(only[1], els[1]);
   assert.equal(only[0].roughness, 2);
+});
+
+test("stickerItemScene normalizes origin, clones elements and remaps IDs/bindings", () => {
+  const scene = stickerItemScene([
+    { id: "box", type: "rectangle", x: 250, y: 120, width: 100, height: 50, boundElements: [{ id: "lbl", type: "text" }], groupIds: ["g1"] },
+    { id: "lbl", type: "text", x: 260, y: 130, width: 80, height: 20, containerId: "box", text: "Hi", groupIds: ["g1"] },
+  ]);
+  assert.equal(scene.elements.length, 2);
+  assert.equal(scene.elements[0].x, 0);
+  assert.equal(scene.elements[0].y, 0);
+  assert.notEqual(scene.elements[0].id, "box");
+  assert.equal(scene.elements[1].containerId, scene.elements[0].id);
+  assert.equal(scene.elements[0].boundElements[0].id, scene.elements[1].id);
 });

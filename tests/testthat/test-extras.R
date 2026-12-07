@@ -2,6 +2,9 @@ test_that("bundled sticker libraries are listed and placeable", {
   st <- exc_stickers()
   expect_true(all(c("emojis", "stick-figures", "r-icons", "bubbles") %in% st$library))
   expect_true("stick-figures:Girl" %in% st$sticker)
+  hearts <- exc_stickers(query = "heart")
+  expect_gt(nrow(hearts), 0)
+  expect_true(all(grepl("heart", paste(hearts$library, hearts$name, hearts$sticker), ignore.case = TRUE)))
   s <- exc_scene() |>
     exc_sticker("stick-figures:Girl", 10, 20, width = 80) |>
     exc_sticker("emojis:3", 100, 20, width = 40, stroke = "red")

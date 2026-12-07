@@ -75,6 +75,63 @@ const dataURL = (blob) =>
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+
+/** Normalizes Excalidraw CSS colors to 6-digit hex (no #) for PptxGenJS. */
+export function toHex6(color, fallback = "ffffff") {
+  if (typeof color !== "string") return fallback;
+  const c = color.trim().toLowerCase();
+  if (!c || c === "transparent" || c === "none") return fallback;
+  const hex = c.startsWith("#") ? c.slice(1) : c;
+  if (/^[0-9a-f]{6}$/.test(hex)) return hex;
+  if (/^[0-9a-f]{3}$/.test(hex)) return hex.replace(/(.)/g, "$1$1");
+  if (/^[0-9a-f]{8}$/.test(hex)) return hex.slice(0, 6);
+  return fallback;
+}
+
+const bbox = (e) => ({
+  x1: Math.min(e.x, e.x + (e.width || 0)),
+  y1: Math.min(e.y, e.y + (e.height || 0)),
+  x2: Math.max(e.x, e.x + (e.width || 0)),
+  y2: Math.max(e.y, e.y + (e.height || 0)),
+});
+const overlaps = (a, b) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+
+/**
+ * Splits a slide's live elements into minimal z-ordered layers:
+ *   { kind: "raster", elements } | { kind: "text", element }.
+ * Non-overlapping shapes are coalesced into a single raster layer so a slide
+ * with many labeled shapes does not emit N redundant full-slide PNGs.
+ */
+export function planSlideLayers(elements, frame) {
+  const live = elements.filter((e) => !e.isDeleted && e.id !== frame.id);
+  const layers = [];
+  let activeRaster = null;
+  let textsSinceRaster = [];
+  for (const e of live) {
+    if (e.type !== "text") {
+      const eb = bbox(e);
+      if (!activeRaster || textsSinceRaster.some((tb) => overlaps(eb, tb))) {
+        activeRaster = { kind: "raster", elements: [e] };
+        layers.push(activeRaster);
+        textsSinceRaster = [];
+      } else {
+        activeRaster.elements.push(e);
+      }
+      continue;
+    }
+    if (
+      e.x + e.width <= frame.x ||
+      e.y + e.height <= frame.y ||
+      e.x >= frame.x + frame.width ||
+      e.y >= frame.y + frame.height
+    )
+      continue;
+    layers.push({ kind: "text", element: e });
+    textsSinceRaster.push(bbox(e));
+  }
+  return layers;
+}
+
 export async function exportPowerPoint(
   S,
   deck,
@@ -97,58 +154,52 @@ export async function exportPowerPoint(
     8: "Comic Shanns",
     9: "Liberation Sans",
   };
+  const valignMap = { top: "top", middle: "middle", bottom: "bottom" };
   for (let i = 0; i < deck.slides.length; i++) {
     const item = deck.slides[i],
       slide = pptx.addSlide(),
       f = item.frame;
     slide.background = {
-      color: (item.scene.appState.viewBackgroundColor || "#ffffff").replace("#", ""),
+      color: toHex6(item.scene.appState.viewBackgroundColor, "ffffff"),
     };
-    let run = [];
-    const flush = async () => {
-      if (!run.length) return;
-      slide.addImage({
-        data: await dataURL(await renderSlide(S, item, { elements: run, background: false })),
-        x: 0,
-        y: 0,
-        w: f.width / 96,
-        h: f.height / 96,
-      });
-      run = [];
-    };
-    for (const e of item.scene.elements.filter((e) => !e.isDeleted && e.id !== f.id)) {
-      if (e.type !== "text") {
-        run.push(e);
-        continue;
+    const layers = planSlideLayers(item.scene.elements, f);
+    for (const layer of layers) {
+      if (layer.kind === "raster") {
+        slide.addImage({
+          data: await dataURL(
+            await renderSlide(S, item, { elements: layer.elements, background: false }),
+          ),
+          x: 0,
+          y: 0,
+          w: f.width / 96,
+          h: f.height / 96,
+        });
+      } else {
+        const e = layer.element;
+        const x = Math.max(0, e.x - f.x);
+        const y = Math.max(0, e.y - f.y);
+        const w = Math.max(8, Math.min(f.width - x, e.x + e.width - f.x - x));
+        const h = Math.max(8, Math.min(f.height - y, e.y + e.height - f.y - y));
+        slide.addText(e.text || e.originalText || "", {
+          x: x / 96,
+          y: y / 96,
+          w: w / 96,
+          h: h / 96,
+          fontFace: portableFonts ? "Arial" : fonts[e.fontFamily] || "Arial",
+          fontSize: e.fontSize * 0.75,
+          color: toHex6(e.strokeColor, "1e1e1e"),
+          margin: 0,
+          breakLine: false,
+          align: e.textAlign || "left",
+          valign: valignMap[e.verticalAlign] || (e.containerId ? "middle" : "top"),
+          rotate: ((e.angle || 0) * 180) / Math.PI,
+          lineSpacingMultiple: e.lineHeight || 1.25,
+          transparency: 100 - (e.opacity ?? 100),
+          objectName: e.id,
+          ...(e.link && /^https?:\/\//i.test(e.link) ? { hyperlink: { url: e.link } } : {}),
+        });
       }
-      await flush();
-      if (
-        e.x + e.width <= f.x ||
-        e.y + e.height <= f.y ||
-        e.x >= f.x + f.width ||
-        e.y >= f.y + f.height
-      )
-        continue;
-      slide.addText(e.text || e.originalText || "", {
-        x: (e.x - f.x) / 96,
-        y: (e.y - f.y) / 96,
-        w: e.width / 96,
-        h: e.height / 96,
-        fontFace: portableFonts ? "Arial" : fonts[e.fontFamily] || "Arial",
-        fontSize: e.fontSize * 0.75,
-        color: (e.strokeColor || "#1e1e1e").replace("#", ""),
-        margin: 0,
-        breakLine: false,
-        align: e.textAlign || "left",
-        valign: "top",
-        rotate: ((e.angle || 0) * 180) / Math.PI,
-        lineSpacingMultiple: e.lineHeight || 1.25,
-        transparency: 100 - (e.opacity ?? 100),
-        objectName: e.id,
-        ...(e.link && /^https?:\/\//i.test(e.link) ? { hyperlink: { url: e.link } } : {}),
-      });
     }
-    await flush();
     progress(i + 1, deck.slides.length);
   }
   return pptx.write({ outputType: "blob", compression: true });

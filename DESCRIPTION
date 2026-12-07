@@ -1,6 +1,6 @@
 Package: scratchy
 Title: Hand-Drawn Charts, Drawings and Slides in the 'Excalidraw' Style
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: c(
     person("Joseph S.", "Miller", , "jossammil@gmail.com", role = c("aut", "cre")),
     person("Excalidraw", role = c("ctb", "cph"),

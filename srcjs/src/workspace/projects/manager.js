@@ -106,7 +106,12 @@ export class ProjectManager {
         include: n.include,
       };
       const base = incoming?.board.id === boardId ? incoming.scene : old?.scene || emptyScene();
-      const scene = projectScene(project.id, n, base, { reflow, resources: project.resourceFiles });
+      const mermaidScenes = await this.resolveMermaid(n, base, { reflow });
+      const scene = projectScene(project.id, n, base, {
+        reflow,
+        resources: project.resourceFiles,
+        mermaidScenes,
+      });
       nodes.push(node);
       scenes.push({
         board: {
@@ -227,23 +232,32 @@ export class ProjectManager {
         scene = JSON.parse(json),
         parsed = parseMaster(source),
         heading = parsed.nodes.find((n) => n.id === node.id);
+      const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid"]);
+      const blocksById = new Map((heading?.blocks || []).map((b) => [b.id, b]));
       const texts = scene.elements.filter((e) => e.type === "text" && !e.isDeleted),
         seen = new Set();
+      let titleHidden = heading.hidden,
+        titleText = heading.title;
       for (const e of texts) {
         const meta = binding(e),
           value = e.originalText ?? e.text ?? "";
         if (meta?.nodeId === node.id) {
           seen.add(meta.blockId);
           if (meta.kind === "title") {
-            if (heading.hidden) source = setNodeFlag(source, node.id, "hidden", false);
-            if (value.trim() && value !== heading.title)
+            if (titleHidden) {
+              source = setNodeFlag(source, node.id, "hidden", false);
+              titleHidden = false;
+            }
+            if (value.trim() && value !== titleText) {
               source = renameNode(source, node.id, value);
-          } else {
-            const b = parseMaster(source)
-              .nodes.find((n) => n.id === node.id)
-              ?.blocks.find((b) => b.id === meta.blockId);
-            if (!b || (!["image", "unsupported"].includes(b.kind) && b.text !== value))
+              titleText = value;
+            }
+          } else if (!SOURCE_OWNED.has(meta.kind)) {
+            const b = blocksById.get(meta.blockId);
+            if (!b || (!SOURCE_OWNED.has(b.kind) && b.text !== value)) {
               source = setBlockText(source, node.id, meta.blockId, value);
+              blocksById.set(meta.blockId, { ...(b || { id: meta.blockId, kind: "paragraph" }), text: value });
+            }
           }
         } else if (value.trim()) {
           const tagged = tagAnnotation(e, project.id, node.id);
@@ -252,9 +266,9 @@ export class ProjectManager {
           source = appendText(source, node.id, value, binding(tagged).blockId);
         }
       }
-      if (!heading.hidden && !seen.has("title")) source = setNodeFlag(source, node.id, "hidden");
+      if (!titleHidden && !seen.has("title")) source = setNodeFlag(source, node.id, "hidden");
       for (const b of heading.blocks)
-        if (!["image", "unsupported"].includes(b.kind) && !seen.has(b.id))
+        if (!SOURCE_OWNED.has(b.kind) && !seen.has(b.id))
           source = removeBlock(source, node.id, b.id);
       const current = await this.w.store.board(session.board.id),
         unchanged = contentKey(json) === (session.savedKey || session.base);
@@ -438,6 +452,72 @@ export class ProjectManager {
       return result;
     });
   }
+  /** Converts new or changed mermaid blocks on a node into Excalidraw scenes. */
+  async resolveMermaid(node, baseScene, { reflow = false } = {}) {
+    const blocks = node.blocks.filter((b) => b.kind === "mermaid");
+    if (!blocks.length || typeof this.w.S?.mermaidToScene !== "function") return {};
+    const live = (baseScene.elements || []).filter((e) => !e.isDeleted);
+    const out = {};
+    for (const block of blocks) {
+      const prior = live.filter(
+        (e) => binding(e)?.nodeId === node.id && binding(e)?.blockId === block.id,
+      );
+      if (!reflow && prior.length) {
+        // Let projectScene reuse unchanged Mermaid elements without invoking Mermaid again.
+        let h = 2166136261;
+        for (let i = 0; i < block.text.length; i++) {
+          h ^= block.text.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        const hash = (h >>> 0).toString(36);
+        if (prior.every((e) => binding(e)?.mermaidHash === hash)) continue;
+      }
+      try {
+        out[block.id] = await this.w.S.mermaidToScene(block.text, 20);
+      } catch (error) {
+        out[block.id] = { error: error.message || "Could not parse Mermaid diagram." };
+      }
+    }
+    return out;
+  }
+  /** Assembles standalone boards into a new Markdown-managed slide deck without altering originals. */
+  async createFromBoards(title, boardIds) {
+    if (!boardIds?.length) throw new Error("Choose at least one board to build a deck.");
+    const id = uid();
+    let source = `---\ntitle: ${JSON.stringify(title)}\n---\n`;
+    const overrides = new Map();
+    for (const boardId of boardIds) {
+      const data = await this.w.store.board(boardId);
+      if (!data || data.board.deletedAt) continue;
+      const nodeId = uid();
+      source = addNode(parseMaster(source, { assignIds: true }).source, data.board.title, null, nodeId);
+      source = setNodeFlag(source, nodeId, "hidden");
+      const cloned = cloneScene(data.scene, id, nodeId);
+      const pairs = new Map();
+      for (const e of cloned.elements) {
+        if (e.type === "text" && !e.isDeleted) {
+          const blockId = `text_${e.id}`;
+          pairs.set(e.id, blockId);
+          source = appendText(source, nodeId, e.originalText || e.text || "", blockId);
+        }
+      }
+      overrides.set(nodeId, {
+        board: { id: uid(), title: data.board.title },
+        scene: adoptText(cloned, id, nodeId, pairs),
+      });
+    }
+    if (!overrides.size) throw new Error("None of the selected boards are available.");
+    const project = {
+      id,
+      title,
+      managed: true,
+      nodes: [],
+      revision: -1,
+      deletedAt: null,
+      resourceFiles: {},
+    };
+    return this.enqueue(id, () => this.commit(project, source, { overrides }));
+  }
   async duplicateProject(id) {
     const p = await this.w.store.project(id);
     if (!p?.managed) throw new Error("Link the project to Markdown before duplicating it.");
@@ -445,10 +525,14 @@ export class ProjectManager {
       newId = uid(),
       title = `${p.title} copy`,
       source = setProjectTitle(p.source, title);
-    const copies = scenes.map(({ board, scene }) => ({
-      board: { ...board, id: uid(), projectId: newId },
-      scene: structuredClone(scene),
-    }));
+    const copies = scenes.map(({ board, scene }) => {
+      const cloned = structuredClone(scene);
+      for (const e of cloned.elements) if (binding(e)) binding(e).projectId = newId;
+      return {
+        board: { ...board, id: uid(), projectId: newId },
+        scene: cloned,
+      };
+    });
     const map = new Map(scenes.map((s, i) => [s.board.id, copies[i].board.id]));
     const result = await this.w.store.commitProject(
       {

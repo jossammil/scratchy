@@ -1,3 +1,24 @@
+# scratchy 0.2.0
+
+## Browser workspace & presentations
+
+* **Left-sidebar Slide Filmstrip**: toggle between **Outline** and **Slides** in the project explorer to see 16:9 slide thumbnails with slide numbers and drag-and-drop slide reordering.
+* **Split-view Rich Markdown editor**: edit `project.md` side-by-side with a live slide preview, quick-insert toolbar (`+ Slide`, `+ Sub-slide`, `Mermaid`, `Table`, `Callout`), `Cmd/Ctrl+Enter` apply shortcut, and a **Clean view** toggle that hides Scratchy ID comments while preserving identities.
+* **Native Mermaid blocks, pipe tables & callouts in Markdown**: ` ```mermaid ` fences convert into editable Excalidraw shapes on the canvas, pipe tables draw as sketchy grids, and blockquotes draw as warm callout notes.
+* **Quarto (`.qmd`) export**: export any Markdown project as a portable ZIP containing `slides.qmd` (`format: excalidraw-revealjs`), slide SVGs, and editable `.excalidraw` canvases.
+* **Assemble decks from standalone boards**: select boards in **All boards** (or pick a folder) to create a new Markdown-managed slide deck without altering `My sketches`.
+* **Searchable stickers sidebar**: search across all twelve bundled sticker libraries with visual previews and one-click insertion into the canvas (also available in the R htmlwidget and `denr`).
+* **Command palette (`Cmd/Ctrl+K`)**, **side-by-side split-board editing**, and **automatic local folder mirroring** (in Chrome/Edge via the File System Access API, keeping ZIP backup in every browser).
+* **Faster & cleaner presentations**: flicker-free preloaded slideshow with "Present from here", click/swipe navigation, `F` fullscreen and `B` blackout; optimized PowerPoint export that batches non-overlapping shapes into fewer PNG layers, normalizes colors, respects vertical alignment and reports slide-by-slide progress.
+* **Bug fixes & polish**: themed modals replacing native `prompt()`, double-click inline rename, middle-click tab close, explorer drag-reorder drop indicators, filtered Move dialog, single-pass canvas-to-Markdown autosave, fixed `duplicateProject()` project ID tags, fixed stale link clearing, frame rename versioning, and secondary frame cloning.
+
+## R package
+
+* `read_scratchy_project()` reads browser-exported portable project ZIPs or mirrored project folders into R.
+* `exc_pptx()` accepts a `scratchy_project` directly (producing editable vector PowerPoint slides) and gains an optional `notes` argument for speaker notes.
+* `use_excalidraw_slides()` gains an optional `project` argument to scaffold a Quarto `excalidraw-revealjs` deck directly from a browser project.
+* `exc_stickers()` gains a `query` argument for searching bundled stickers by name or library.
+
 # scratchy 0.1.0
 
 First public version, on GitHub with a browser version of the editor.

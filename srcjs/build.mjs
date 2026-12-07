@@ -88,8 +88,25 @@ function parseCsv(text) {
 const [head, ...rows] = parseCsv(readFileSync("../inst/stickers/manifest.csv", "utf8"));
 const stickers = rows.map((r) => {
   const o = Object.fromEntries(head.map((h, i) => [h, r[i]]));
-  return { library: o.library, title: o.title, author: o.author, description: o.description,
-           license: o.license, source: o.source, file: `${o.library}.excalidrawlib` };
+  const file = `${o.library}.excalidrawlib`;
+  const raw = JSON.parse(readFileSync(`../inst/stickers/${file}`, "utf8"));
+  const list = raw.libraryItems || raw.library || [];
+  const items = list.map((entry, idx) => {
+    const els = Array.isArray(entry) ? entry : entry.elements || [];
+    const textHint = els.find((e) => e.type === "text" && e.text?.trim())?.text?.trim()?.slice(0, 40) || "";
+    const name = (!Array.isArray(entry) && entry.name) || textHint || `${o.title} ${idx + 1}`;
+    return { index: idx, name };
+  });
+  return {
+    library: o.library,
+    title: o.title,
+    author: o.author,
+    description: o.description,
+    license: o.license,
+    source: o.source,
+    file,
+    items,
+  };
 });
 writeFileSync("../inst/stickers/index.json", JSON.stringify(stickers, null, 2) + "\n");
 

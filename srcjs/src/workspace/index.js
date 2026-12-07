@@ -12,7 +12,9 @@ import {
 } from "./model.js";
 import "./workspace.css";
 import { ProjectUI } from "./projects/ui.js";
-import { el, html } from "./dom.js";
+import { CommandPalette } from "./palette.js";
+import { FolderMirror } from "./mirror.js";
+import { el, html, askText } from "./dom.js";
 
 const button = (text, action, label = text) => {
   const b = el("button", text);
@@ -41,6 +43,8 @@ const SHELL = html`
     <button type="button" id="ws-all">All boards</button>
     <div id="ws-tabs" role="tablist" aria-label="Open drawings"></div>
     <button type="button" id="ws-new" aria-label="New drawing">＋</button>
+    <button type="button" id="ws-split" aria-pressed="false" title="Side-by-side split view">Split</button>
+    <button type="button" id="ws-palette-btn" aria-label="Command palette (Ctrl+K)" title="Command palette (Cmd/Ctrl+K)">⌘K</button>
     <select id="ws-actions" aria-label="Board actions">
       <option value="">Board…</option>
       <option value="rename">Rename</option>
@@ -59,6 +63,7 @@ const SHELL = html`
   <footer class="ws-status">
     <span id="ws-save-status" role="status" aria-live="polite"></span>
     <span id="ws-backup-status"></span>
+    <button type="button" id="ws-mirror-btn" hidden></button>
     <button type="button" id="ws-retry" hidden>Retry save</button>
     <button type="button" id="ws-recover" hidden>Download current drawing</button>
   </footer>
@@ -76,6 +81,7 @@ const SHELL = html`
       />
       <button type="button" id="ws-open">Open file…</button>
       <button type="button" id="ws-new-full">New drawing</button>
+      <button type="button" id="ws-make-deck" hidden>Create slide deck</button>
       <button type="button" id="ws-backup">Back up ZIP</button>
       <button type="button" id="ws-import">Restore ZIP…</button>
       <button type="button" id="ws-trash-view">Trash</button>
@@ -130,6 +136,9 @@ class Workspace {
     this.boards = new Map();
     this.folders = [];
     this.activeId = null;
+    this.splitId = null;
+    this.focusedPane = "primary";
+    this.selectedBoards = new Set();
     this.navigation = Promise.resolve();
     this.filter = "*";
     this.trashView = false;
@@ -159,6 +168,12 @@ class Workspace {
     this.$("ws-all").onclick = () => this.showCollection();
     this.$("ws-new").onclick = this.$("ws-new-full").onclick = () =>
       this.run(() => this.createBoard());
+    this.$("ws-split").onclick = () => this.run(() => this.toggleSplit());
+    this.$("ws-palette-btn").onclick = () => this.palette.open();
+    this.$("ws-make-deck").onclick = () =>
+      this.run(() => this.createDeckFromBoards([...this.selectedBoards]));
+    this.$("ws-mirror-btn").onclick = () =>
+      this.run(() => this.handleMirrorClick());
     this.$("ws-open").onclick = () => this.run(() => this.openFile());
     this.$("ws-backup").onclick = () => this.run(() => this.backup());
     this.$("ws-import").onclick = () => this.pick(".zip", (file) => this.restoreBackup(file));
@@ -180,7 +195,7 @@ class Workspace {
     this.$("ws-actions").onchange = (e) => {
       const action = e.target.value;
       e.target.value = "";
-      if (action) this.run(() => this.boardAction(action, this.activeId));
+      if (action) this.run(() => this.boardAction(action, this.focusedBoardId()));
     };
     this.$("ws-retry").onclick = () => this.run(() => this.flushAll());
     this.$("ws-recover").onclick = () => {
@@ -209,9 +224,14 @@ class Workspace {
       this.run(() => this.restoreVersion(this.historyBoard, this.previewVersion));
     this.bindFilesAndKeys();
     this.projects = new ProjectUI(this);
+    this.palette = new CommandPalette(this);
+    this.mirror = new FolderMirror(this);
+  }
+  focusedBoardId() {
+    return this.splitId && this.focusedPane === "secondary" ? this.splitId : this.activeId;
   }
   get active() {
-    return this.projects?.documentId ? undefined : this.sessions.get(this.activeId);
+    return this.projects?.documentId ? undefined : this.sessions.get(this.focusedBoardId());
   }
   run(fn) {
     return Promise.resolve()
@@ -244,9 +264,11 @@ class Workspace {
       ? this.state.activeId
       : this.openIds[0] || null;
     this.projects.restore(this.state);
+    await this.mirror.init();
     this.store.subscribe(() => {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = setTimeout(() => this.run(() => this.refresh()), 50);
+      this.mirror.scheduleSync();
     });
     if (this.activeId) await this.activate(this.activeId);
     else this.render();
@@ -255,6 +277,49 @@ class Workspace {
     await this.persistLayout();
     this.installFileHandler();
     return this;
+  }
+  async handleMirrorClick() {
+    if (!this.mirror.supported) return;
+    if (this.mirror.state === "paused") return this.mirror.resume();
+    if (this.mirror.state === "active" || this.mirror.state === "error") {
+      return this.projects.dialog("Local folder mirror", (body, d) => {
+        body.append(
+          el("p", this.mirror.label()),
+          button("Sync now", () => {
+            d.close();
+            this.run(() => this.mirror.syncNow());
+          }),
+          button("Choose another folder…", () => {
+            d.close();
+            this.run(() => this.mirror.connect());
+          }),
+          button("Stop mirroring", () => {
+            d.close();
+            this.run(() => this.mirror.disconnect());
+          }),
+        );
+      });
+    }
+    return this.mirror.connect();
+  }
+  async createDeckFromBoards(boardIds, defaultTitle = "Slide deck") {
+    if (!boardIds.length) return;
+    const title = await askText(this.root, {
+      title: "Create slide deck",
+      label: "Deck name",
+      value: defaultTitle,
+      confirmLabel: "Create deck",
+    });
+    if (!title) return;
+    await this.flushAll();
+    const result = await this.projects.manager.createFromBoards(title, boardIds);
+    this.selectedBoards.clear();
+    this.projects.selectedId = result.project.id;
+    this.projects.expanded.add(result.project.id);
+    this.$("ws-collection").close();
+    if (result.boards[0]) await this.switchTo(result.boards[0].id);
+    this.notice = `Created slide deck “${title}” from ${result.boards.length} ${result.boards.length === 1 ? "board" : "boards"}.`;
+    this.renderStatus();
   }
   async refresh() {
     const { boards, folders, state, projects, documents } = await this.store.list();
@@ -293,92 +358,168 @@ class Workspace {
     this.navigation = task;
     return task;
   }
+  async ensureSession(id) {
+    let s = this.sessions.get(id);
+    if (s) return s;
+    const data = await this.store.board(id);
+    if (!data || data.board.deletedAt)
+      throw new Error("This board is in Trash or is no longer available.");
+    const host = el("section", undefined, "ws-editor");
+    host.dataset.boardId = id;
+    host.setAttribute("aria-label", data.board.title);
+    host.id = `ws-board-${id}`;
+    host.setAttribute("role", "tabpanel");
+    host.setAttribute("aria-labelledby", `ws-tab-${id}`);
+    const focusThis = () => {
+      if (!this.splitId) return;
+      const pane = s.board.id === this.splitId ? "secondary" : "primary";
+      if (this.focusedPane !== pane) {
+        this.focusedPane = pane;
+        this.updateSplitLayout();
+        this.renderStatus();
+      }
+    };
+    host.addEventListener("pointerdown", focusThis, true);
+    host.addEventListener("focusin", focusThis, true);
+    this.$("ws-editors").append(host);
+    s = {
+      board: data.board,
+      name: data.board.fileName,
+      handle: null,
+      host,
+      queue: Promise.resolve(),
+      pending: 0,
+      initializing: true,
+      savedKey: null,
+    };
+    s.projectRevision = this.projects.items.find((p) => p.id === data.board.projectId)?.revision;
+    s.projectSnapshot = await this.store.project(data.board.projectId);
+    this.sessions.set(id, s);
+    s.ctrl = this.S.mount(host, {
+      scene: data.scene,
+      initialViewport: data.board.viewport,
+      theme: this.theme,
+      name: this.F.drawingStem(s.name),
+      libraryItems: this.libraryItems,
+      canvasActions: { loadScene: false },
+      extras: {
+        stickers: new URL("./stickers/", location.href).href,
+        download: (...args) => this.download(...args),
+        fileName: () => this.F.drawingStem(s.name),
+      },
+      menu: [
+        { label: "New drawing", onSelect: () => this.run(() => this.createBoard()) },
+        { label: "Command palette", shortcut: "Ctrl+K", onSelect: () => this.palette.open() },
+        { label: "All boards", shortcut: "Ctrl+P", onSelect: () => this.showCollection() },
+        { label: "Open…", shortcut: "Ctrl+O", onSelect: () => this.run(() => this.openFile()) },
+        { label: "Save", shortcut: "Ctrl+S", onSelect: () => this.run(() => this.saveFile(s)) },
+        {
+          label: "Save as…",
+          shortcut: "Ctrl+Shift+S",
+          onSelect: () => this.run(() => this.saveFile(s, true)),
+        },
+        {
+          label: "Version history",
+          onSelect: () => this.run(() => this.showHistory(s.board.id)),
+        },
+        { label: "About scratchy", onSelect: () => document.getElementById("about").showModal() },
+      ],
+      onStateChange: ({ appState }) => {
+        if (s.initializing || s.suppress) return;
+        clearTimeout(s.timer);
+        s.timer = setTimeout(() => this.run(() => this.flush(s)), 300);
+        if (this.active === s && appState.theme && appState.theme !== this.theme) {
+          this.theme = appState.theme;
+          this.root.dataset.theme = this.theme;
+          this.run(() => this.persistLayout());
+          for (const other of this.sessions.values())
+            if (other !== s) this.run(() => other.ctrl.set({ theme: this.theme }));
+        }
+        // Excalidraw reports every pointer move; update the status once a frame.
+        if (!this.statusFrame) {
+          this.statusFrame = requestAnimationFrame(() => {
+            this.statusFrame = null;
+            this.renderStatus();
+          });
+        }
+      },
+      onLibraryChange: (items) => this.run(() => this.syncLibrary(items)),
+    });
+    await s.ctrl.ready;
+    s.base = contentKey(s.ctrl.getScene());
+    s.initializing = false;
+    return s;
+  }
+  updateSplitLayout() {
+    const editors = this.$("ws-editors");
+    const isSplit = Boolean(this.splitId && this.activeId && this.splitId !== this.activeId && !this.projects.documentId);
+    editors.classList.toggle("is-split", isSplit);
+    this.$("ws-split").setAttribute("aria-pressed", String(isSplit));
+    for (const [id, session] of this.sessions.entries()) {
+      const primary = !this.projects.documentId && id === this.activeId;
+      const secondary = isSplit && id === this.splitId;
+      session.host.hidden = !primary && !secondary;
+      session.host.classList.toggle("ws-pane-primary", primary && isSplit);
+      session.host.classList.toggle("ws-pane-secondary", secondary);
+      session.host.classList.toggle(
+        "ws-pane-focused",
+        isSplit && ((primary && this.focusedPane === "primary") || (secondary && this.focusedPane === "secondary")),
+      );
+    }
+  }
+  async toggleSplit(targetId = null) {
+    if (this.splitId && !targetId) {
+      this.splitId = null;
+      this.focusedPane = "primary";
+      this.updateSplitLayout();
+      await frame();
+      this.active?.ctrl.refresh();
+      this.render();
+      return;
+    }
+    if (!this.activeId) return;
+    const candidate =
+      targetId ||
+      this.openIds.find((id) => id !== this.activeId && !this.boards.get(id)?.deletedAt) ||
+      [...this.boards.values()].find((b) => !b.deletedAt && b.id !== this.activeId)?.id;
+    if (!candidate) {
+      const created = await this.createBoard();
+      if (!created) return;
+      return;
+    }
+    if (this.projects.documentId) {
+      await this.projects.activateCanvas(this.activeId);
+    }
+    const secondary = await this.ensureSession(candidate);
+    if (!this.openIds.includes(candidate)) this.openIds.push(candidate);
+    this.splitId = candidate;
+    this.focusedPane = "secondary";
+    this.updateSplitLayout();
+    this.render();
+    await frame();
+    this.sessions.get(this.activeId)?.ctrl.refresh();
+    secondary.ctrl.refresh();
+  }
   async activate(id) {
     await this.projects.activateCanvas(id);
-    let s = this.sessions.get(id);
-    if (!s) {
-      const data = await this.store.board(id);
-      if (!data || data.board.deletedAt)
-        throw new Error("This board is in Trash or is no longer available.");
-      const host = el("section", undefined, "ws-editor");
-      host.dataset.boardId = id;
-      host.setAttribute("aria-label", data.board.title);
-      host.id = `ws-board-${id}`;
-      host.setAttribute("role", "tabpanel");
-      host.setAttribute("aria-labelledby", `ws-tab-${id}`);
-      this.$("ws-editors").append(host);
-      s = {
-        board: data.board,
-        name: data.board.fileName,
-        handle: null,
-        host,
-        queue: Promise.resolve(),
-        pending: 0,
-        initializing: true,
-        savedKey: null,
-      };
-      s.projectRevision = this.projects.items.find((p) => p.id === data.board.projectId)?.revision;
-      s.projectSnapshot = await this.store.project(data.board.projectId);
-      this.sessions.set(id, s);
-      s.ctrl = this.S.mount(host, {
-        scene: data.scene,
-        initialViewport: data.board.viewport,
-        theme: this.theme,
-        name: this.F.drawingStem(s.name),
-        libraryItems: this.libraryItems,
-        canvasActions: { loadScene: false },
-        extras: {
-          stickers: new URL("./stickers/", location.href).href,
-          download: (...args) => this.download(...args),
-          fileName: () => this.F.drawingStem(s.name),
-        },
-        menu: [
-          { label: "New drawing", onSelect: () => this.run(() => this.createBoard()) },
-          { label: "All boards", shortcut: "Ctrl+P", onSelect: () => this.showCollection() },
-          { label: "Open…", shortcut: "Ctrl+O", onSelect: () => this.run(() => this.openFile()) },
-          { label: "Save", shortcut: "Ctrl+S", onSelect: () => this.run(() => this.saveFile(s)) },
-          {
-            label: "Save as…",
-            shortcut: "Ctrl+Shift+S",
-            onSelect: () => this.run(() => this.saveFile(s, true)),
-          },
-          {
-            label: "Version history",
-            onSelect: () => this.run(() => this.showHistory(s.board.id)),
-          },
-          { label: "About scratchy", onSelect: () => document.getElementById("about").showModal() },
-        ],
-        onStateChange: ({ appState }) => {
-          if (s.initializing || s.suppress) return;
-          clearTimeout(s.timer);
-          s.timer = setTimeout(() => this.run(() => this.flush(s)), 300);
-          if (this.active === s && appState.theme && appState.theme !== this.theme) {
-            this.theme = appState.theme;
-            this.root.dataset.theme = this.theme;
-            this.run(() => this.persistLayout());
-            for (const other of this.sessions.values())
-              if (other !== s) this.run(() => other.ctrl.set({ theme: this.theme }));
-          }
-          // Excalidraw reports every pointer move; update the status once a frame.
-          if (!this.statusFrame) {
-            this.statusFrame = requestAnimationFrame(() => {
-              this.statusFrame = null;
-              this.renderStatus();
-            });
-          }
-        },
-        onLibraryChange: (items) => this.run(() => this.syncLibrary(items)),
-      });
-      await s.ctrl.ready;
-      s.base = contentKey(s.ctrl.getScene());
-      s.initializing = false;
-    }
+    const s = await this.ensureSession(id);
     if (!this.openIds.includes(id)) this.openIds.push(id);
-    this.activeId = id;
-    for (const other of this.sessions.values()) other.host.hidden = other !== s;
+    if (this.splitId) {
+      if (id === this.activeId) this.focusedPane = "primary";
+      else if (id === this.splitId) this.focusedPane = "secondary";
+      else if (this.focusedPane === "secondary") this.splitId = id;
+      else this.activeId = id;
+    } else {
+      this.activeId = id;
+    }
+    this.updateSplitLayout();
     this.render();
     await frame();
     s.ctrl.refresh();
+    if (this.splitId) {
+      const otherId = this.focusedPane === "secondary" ? this.activeId : this.splitId;
+      this.sessions.get(otherId)?.ctrl.refresh();
+    }
     if (!this.root.querySelector("dialog[open]"))
       s.host.querySelector(".excalidraw")?.focus({ preventScroll: true });
     await this.flush(s);
@@ -538,7 +679,16 @@ class Workspace {
     s.host.remove();
     this.sessions.delete(s.board.id);
     this.openIds = this.openIds.filter((id) => id !== s.board.id);
-    if (this.activeId === s.board.id) this.activeId = null;
+    if (this.splitId === s.board.id) {
+      this.splitId = null;
+      this.focusedPane = "primary";
+    }
+    if (this.activeId === s.board.id) {
+      this.activeId = this.splitId || null;
+      this.splitId = null;
+      this.focusedPane = "primary";
+    }
+    this.updateSplitLayout();
     this.installFileHandler();
   }
   async closeBoard(id) {
@@ -559,7 +709,11 @@ class Workspace {
     const s = this.sessions.get(id);
     if (action === "history") return this.showHistory(id);
     if (action === "rename") {
-      const title = prompt("Board name", board.title)?.trim();
+      const title = await askText(this.root, {
+        title: "Rename board",
+        label: "Board name",
+        value: board.title,
+      });
       if (!title || title === board.title) return;
       const fileName = `${title}.excalidraw`;
       const updated = await this.store.patch(id, { title, fileName });
@@ -636,6 +790,29 @@ class Workspace {
     this.$("ws-search").focus();
     this.$("ws-search").select();
   }
+  handleTabKey(event, currentBtn) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const allTabs = [...this.$("ws-tabs").querySelectorAll('[role="tab"]')];
+    if (!allTabs.length) return;
+    const n = allTabs.indexOf(currentBtn);
+    const nextBtn =
+      event.key === "Home"
+        ? allTabs[0]
+        : event.key === "End"
+          ? allTabs.at(-1)
+          : allTabs[(n + (event.key === "ArrowLeft" ? -1 : 1) + allTabs.length) % allTabs.length];
+    if (!nextBtn) return;
+    this.run(async () => {
+      if (nextBtn.dataset.projectId) {
+        await this.projects.showMaster(nextBtn.dataset.projectId);
+        this.$("ws-tabs").querySelector(`[data-project-id="${nextBtn.dataset.projectId}"]`)?.focus();
+      } else if (nextBtn.dataset.boardId) {
+        await this.switchTo(nextBtn.dataset.boardId);
+        this.$("ws-tabs").querySelector(`[data-board-id="${nextBtn.dataset.boardId}"]`)?.focus();
+      }
+    });
+  }
   render() {
     const tabs = this.$("ws-tabs");
     tabs.replaceChildren();
@@ -645,27 +822,25 @@ class Workspace {
       const item = el("div", undefined, "ws-tab");
       const open = button(board.title, () => this.run(() => this.switchTo(id)));
       open.setAttribute("role", "tab");
-      open.setAttribute("aria-selected", String(!this.projects.documentId && this.activeId === id));
+      open.setAttribute(
+        "aria-selected",
+        String(!this.projects.documentId && this.focusedBoardId() === id),
+      );
+      if (this.splitId && (id === this.activeId || id === this.splitId))
+        open.classList.add("ws-tab-split");
       open.dataset.boardId = id;
       open.id = `ws-tab-${id}`;
       open.setAttribute("aria-controls", `ws-board-${id}`);
-      open.onkeydown = (event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const n = this.openIds.indexOf(id),
-          next =
-            event.key === "Home"
-              ? this.openIds[0]
-              : event.key === "End"
-                ? this.openIds.at(-1)
-                : this.openIds[
-                    (n + (event.key === "ArrowLeft" ? -1 : 1) + this.openIds.length) %
-                      this.openIds.length
-                  ];
-        this.run(async () => {
-          await this.switchTo(next);
-          this.$("ws-tabs").querySelector(`[data-board-id="${next}"]`)?.focus();
-        });
+      open.onkeydown = (event) => this.handleTabKey(event, open);
+      open.ondblclick = (event) => {
+        event.stopPropagation();
+        this.run(() => this.boardAction("rename", id));
+      };
+      open.onauxclick = (event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          this.run(() => this.closeBoard(id));
+        }
       };
       item.append(
         open,
@@ -717,6 +892,14 @@ class Workspace {
     this.$("ws-backup-status").textContent = !state?.lastBackupAt
       ? "Not backed up yet"
       : `Last ZIP export ${new Date(state.lastBackupAt).toLocaleString()}${state.changeSeq !== state.lastBackupSeq ? " · Changes since backup" : ""}`;
+    const mirrorBtn = this.$("ws-mirror-btn");
+    if (this.mirror?.supported) {
+      mirrorBtn.hidden = false;
+      mirrorBtn.textContent = this.mirror.label();
+      mirrorBtn.classList.toggle("ws-error", this.mirror.state === "error");
+    } else {
+      mirrorBtn.hidden = true;
+    }
   }
   renderCollection() {
     for (const url of this.urls) URL.revokeObjectURL(url);
@@ -743,6 +926,13 @@ class Workspace {
     const grid = this.$("ws-results");
     grid.replaceChildren();
     for (const { board, matches } of results) grid.append(this.boardCard(board, matches));
+    const deckBtn = this.$("ws-make-deck");
+    const validSelected = [...this.selectedBoards].filter(
+      (id) => this.boards.has(id) && !this.boards.get(id).deletedAt,
+    );
+    this.selectedBoards = new Set(validSelected);
+    deckBtn.hidden = this.trashView || !validSelected.length;
+    deckBtn.textContent = `Create slide deck (${validSelected.length})`;
   }
   /** The collection's folder filter, with folder actions for the selected one. */
   renderFolderList() {
@@ -778,17 +968,37 @@ class Workspace {
     folders.append(
       button("New folder", () =>
         this.run(async () => {
-          const title = prompt("Folder name")?.trim();
+          const title = await askText(this.root, {
+            title: "New folder",
+            label: "Folder name",
+            confirmLabel: "Create",
+          });
           if (title) await this.store.folder(title, this.filter === "*" ? null : this.filter);
         }),
       ),
     );
     if (this.filter && this.filter !== "*" && this.folders.some((f) => f.id === this.filter)) {
       folders.append(
+        button("Create deck from folder", () =>
+          this.run(async () => {
+            const f = this.folders.find((x) => x.id === this.filter);
+            const ids = folderDescendants(this.folders, this.filter);
+            const boardIds = [...this.boards.values()]
+              .filter((b) => !b.deletedAt && ids.has(b.folderId))
+              .sort((a, b) => a.createdAt - b.createdAt)
+              .map((b) => b.id);
+            if (!boardIds.length) throw new Error("This folder has no boards yet.");
+            await this.createDeckFromBoards(boardIds, f?.title || "Folder deck");
+          }),
+        ),
         button("Rename folder", () =>
           this.run(async () => {
             const f = this.folders.find((f) => f.id === this.filter);
-            const title = prompt("Folder name", f.title)?.trim();
+            const title = await askText(this.root, {
+              title: "Rename folder",
+              label: "Folder name",
+              value: f.title,
+            });
             if (title) await this.store.renameFolder(f.id, title);
           }),
         ),
@@ -827,6 +1037,22 @@ class Workspace {
       this.urls.push(url);
       img.src = url;
       open.prepend(img);
+    }
+    if (!this.trashView) {
+      const checkLabel = el("label", undefined, "ws-card-select");
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = this.selectedBoards.has(b.id);
+      box.setAttribute("aria-label", `Select ${b.title} for slide deck`);
+      box.onchange = () => {
+        if (box.checked) this.selectedBoards.add(b.id);
+        else this.selectedBoards.delete(b.id);
+        const deckBtn = this.$("ws-make-deck");
+        deckBtn.hidden = !this.selectedBoards.size;
+        deckBtn.textContent = `Create slide deck (${this.selectedBoards.size})`;
+      };
+      checkLabel.append(box, document.createTextNode(" Deck"));
+      card.append(checkLabel);
     }
     card.append(open, el("small", this.folderPath(b.folderId) || "Root"));
     if (matches.length)
@@ -1043,6 +1269,11 @@ class Workspace {
       (e) => {
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
         const key = e.key.toLowerCase();
+        if (key === "k" && !e.shiftKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.palette.open();
+        }
         if (key === "p" && !e.shiftKey) {
           e.preventDefault();
           e.stopImmediatePropagation();

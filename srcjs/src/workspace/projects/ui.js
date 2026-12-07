@@ -8,11 +8,13 @@ import {
   moveNode,
   removeNode,
 } from "./manager.js";
-import { parseMaster } from "./markdown.js";
+import { parseMaster, stripMarkers, reattachMarkers } from "./markdown.js";
 import { projectArchive } from "./archive.js";
 import { deckSnapshot, exportPDF, exportPowerPoint } from "../presentations/export.js";
+import { exportQuarto } from "../presentations/quarto.js";
 import { present } from "../presentations/presenter.js";
-import { el, html } from "../dom.js";
+import { SlideFilmstrip } from "../presentations/filmstrip.js";
+import { el, html, askText } from "../dom.js";
 
 const btn = (label, action, cls) => {
   const b = el("button", label, cls);
@@ -33,6 +35,10 @@ const SIDEBAR = html`
     <strong>Projects</strong>
     <button type="button" id="project-create">＋ Project</button>
   </div>
+  <div class="sidebar-mode" role="tablist" aria-label="Explorer view">
+    <button type="button" id="sidebar-mode-outline" role="tab" aria-selected="true">Outline</button>
+    <button type="button" id="sidebar-mode-slides" role="tab" aria-selected="false">Slides</button>
+  </div>
   <input
     type="search"
     id="project-search"
@@ -40,6 +46,7 @@ const SIDEBAR = html`
     placeholder="Find a canvas…"
   />
   <nav id="project-tree" aria-label="Projects and canvases"></nav>
+  <div id="project-filmstrip" class="project-filmstrip" hidden></div>
   <div class="project-sidebar-foot">
     <button type="button" id="project-import">Import Markdown…</button>
     <button type="button" id="project-trash">Project trash</button>
@@ -56,10 +63,19 @@ const SIDEBAR = html`
 const MASTER = html`
   <div class="master-toolbar">
     <strong id="master-title">Master Markdown</strong>
-    <button type="button" id="master-apply">Apply to canvases</button>
+    <button type="button" id="master-apply" title="Apply changes (Cmd/Ctrl+Enter)">Apply to canvases</button>
     <button type="button" id="master-discard">Discard draft</button>
+    <button type="button" id="master-clean" aria-pressed="false" title="Hide Scratchy ID comments while editing">Clean view</button>
+    <button type="button" id="master-split" aria-pressed="false" title="Show live slide preview beside Markdown">Split preview</button>
     <button type="button" id="master-save">Download .md</button>
     <button type="button" id="master-image">Add image…</button>
+  </div>
+  <div class="master-insert-bar" aria-label="Insert Markdown snippet">
+    <button type="button" data-insert="slide">＋ Slide</button>
+    <button type="button" data-insert="subslide">＋ Sub-slide</button>
+    <button type="button" data-insert="mermaid">Mermaid</button>
+    <button type="button" data-insert="table">Table</button>
+    <button type="button" data-insert="callout">Callout</button>
   </div>
   <p id="master-preview" role="status"></p>
   <div id="master-conflict" hidden>
@@ -68,11 +84,22 @@ const MASTER = html`
     <button type="button" id="master-force">Apply this draft</button>
     <pre id="master-current"></pre>
   </div>
-  <label class="sr-only" for="master-text">Master Markdown source</label>
-  <textarea id="master-text" spellcheck="false"></textarea>
+  <div class="master-split-body" id="master-split-body">
+    <div class="master-editor-pane">
+      <label class="sr-only" for="master-text">Master Markdown source</label>
+      <textarea id="master-text" spellcheck="false"></textarea>
+    </div>
+    <aside class="master-preview-pane" id="master-slide-preview" hidden aria-label="Slide preview">
+      <div class="master-preview-head">
+        <span id="master-preview-label">Slide preview</span>
+        <button type="button" id="master-jump">Open canvas</button>
+      </div>
+      <div id="master-preview-stage" class="master-preview-stage"></div>
+    </aside>
+  </div>
   <p class="master-help">
-    Each heading is a canvas and slide. Keep the Scratchy ID comments to preserve your drawings when
-    rearranging headings. Preview the changes, then apply.
+    Each heading is a canvas and slide. Supports paragraphs, lists, code, <code>mermaid</code> fences,
+    pipe tables and <code>&gt;</code> callouts. Press <kbd>Cmd/Ctrl</kbd>+<kbd>Enter</kbd> to apply.
   </p>
 `;
 
@@ -106,22 +133,56 @@ export class ProjectUI {
     this.sourceHost.innerHTML = MASTER;
     this.main.append(this.sourceHost);
     this.$ = (id) => w.root.querySelector(`#${id}`);
+    this.sidebarMode = "outline";
+    this.cleanView = false;
+    this.splitPreview = false;
+    this.rawSourceBase = "";
+    this.previewNodeId = null;
+    this.filmstrip = new SlideFilmstrip(this, this.$("project-filmstrip"));
+    this.$("sidebar-mode-outline").onclick = () => this.setSidebarMode("outline");
+    this.$("sidebar-mode-slides").onclick = () => this.setSidebarMode("slides");
     this.$("project-create").onclick = () => w.run(() => this.create());
     this.$("project-import").onclick = () => w.pick(".md", (file) => this.importMarkdown(file));
     this.$("project-trash").onclick = () => w.run(() => this.trash());
     this.$("project-search").oninput = () => this.renderTree();
-    this.$("master-text").oninput = () => {
+    const textarea = this.$("master-text");
+    textarea.oninput = () => {
       if (!this.dirty) this.draftBase = this.current()?.revision;
       this.dirty = true;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => w.run(() => this.saveDraft()), 300);
-      this.preview();
+      clearTimeout(this.previewTimer);
+      if (textarea.value.length < 20000) {
+        this.preview();
+      } else {
+        this.previewTimer = setTimeout(() => this.preview(), 120);
+      }
+      if (this.splitPreview) this.scheduleSlidePreview();
       w.renderStatus();
+    };
+    textarea.onkeydown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (!this.$("master-apply").disabled) w.run(() => this.apply());
+      }
+    };
+    textarea.onkeyup = textarea.onclick = () => {
+      if (this.splitPreview) this.scheduleSlidePreview();
     };
     this.$("master-apply").onclick = () => w.run(() => this.apply());
     this.$("master-force").onclick = () => w.run(() => this.apply(true));
     this.$("master-discard").onclick = this.$("master-keep").onclick = () =>
       w.run(() => this.discard());
+    this.$("master-clean").onclick = () => this.toggleCleanView();
+    this.$("master-split").onclick = () => this.toggleSplitPreview();
+    this.$("master-jump").onclick = () => {
+      const p = this.current();
+      const n = p?.nodes.find((x) => x.id === this.previewNodeId);
+      if (n) w.run(() => w.switchTo(n.boardId));
+    };
+    for (const b of this.sourceHost.querySelectorAll("[data-insert]")) {
+      b.onclick = () => this.insertSnippet(b.dataset.insert);
+    }
     this.$("master-save").onclick = () => this.saveMaster();
     this.$("master-image").onclick = () => w.pick("image/*", (file) => this.addImage(file));
     window.addEventListener(
@@ -159,16 +220,19 @@ export class ProjectUI {
     this.collapsed = state.sidebarCollapsed ?? matchMedia("(max-width: 760px)").matches;
     this.expanded = new Set(state.projectExpanded || this.items.map((p) => p.id));
     this.width(state.sidebarWidth || 280);
+    this.sidebarMode = state.sidebarMode === "slides" ? "slides" : "outline";
     this.sourceTabs = (state.tabs || [])
       .filter((t) => t.kind === "markdown" && this.items.some((p) => p.id === t.id && !p.deletedAt))
       .map((t) => t.id);
     this.selectedId = state.selectedProject || null;
     this.body.classList.toggle("sidebar-collapsed", this.collapsed);
+    this.applySidebarMode();
   }
   layout() {
     return {
       sidebarCollapsed: Boolean(this.collapsed),
       sidebarWidth: this.sidebarWidth || 280,
+      sidebarMode: this.sidebarMode || "outline",
       projectExpanded: [...this.expanded],
       selectedProject: this.selectedId || null,
       activeDocument: this.documentId || null,
@@ -177,6 +241,19 @@ export class ProjectUI {
         ...this.sourceTabs.map((id) => ({ kind: "markdown", id })),
       ],
     };
+  }
+  setSidebarMode(mode) {
+    this.sidebarMode = mode === "slides" ? "slides" : "outline";
+    this.applySidebarMode();
+    this.renderTree();
+    this.w.run(() => this.w.persistLayout());
+  }
+  applySidebarMode() {
+    const slides = this.sidebarMode === "slides";
+    this.$("sidebar-mode-outline").setAttribute("aria-selected", String(!slides));
+    this.$("sidebar-mode-slides").setAttribute("aria-selected", String(slides));
+    this.$("project-tree").hidden = slides;
+    this.$("project-filmstrip").hidden = !slides;
   }
   width(value) {
     this.sidebarWidth = Math.max(220, Math.min(480, value));
@@ -202,7 +279,13 @@ export class ProjectUI {
     return p?.nodes.find((n) => n.boardId === this.w.activeId);
   }
   async create(source, title) {
-    if (!title) title = prompt("Project name", "New project")?.trim();
+    if (!title)
+      title = await askText(this.w.root, {
+        title: "New project",
+        label: "Project name",
+        value: "New project",
+        confirmLabel: "Create",
+      });
     if (!title) return;
     await this.w.flushAll();
     const result = await this.manager.create(title, source);
@@ -243,13 +326,114 @@ export class ProjectUI {
     if (!this.sourceTabs.includes(id)) this.sourceTabs.push(id);
     for (const s of this.w.sessions.values()) s.host.hidden = true;
     this.sourceHost.hidden = false;
-    this.$("master-text").value = p.draft ?? p.source;
+    const raw = p.draft ?? p.source;
+    this.rawSourceBase = raw;
+    this.$("master-text").value = this.cleanView ? stripMarkers(raw) : raw;
     this.dirty = p.draft !== null;
     this.draftBase = p.draftBase ?? p.revision;
     this.preview();
+    if (this.splitPreview) this.scheduleSlidePreview();
     this.w.render();
     await this.w.persistLayout();
     this.$("master-text").focus();
+  }
+  currentMasterSource() {
+    const val = this.$("master-text").value;
+    return this.cleanView ? reattachMarkers(val, this.rawSourceBase) : val;
+  }
+  toggleCleanView() {
+    const input = this.$("master-text");
+    if (!this.cleanView) {
+      this.rawSourceBase = input.value;
+      this.cleanView = true;
+      input.value = stripMarkers(this.rawSourceBase);
+    } else {
+      const merged = reattachMarkers(input.value, this.rawSourceBase);
+      this.cleanView = false;
+      this.rawSourceBase = merged;
+      input.value = merged;
+    }
+    this.$("master-clean").setAttribute("aria-pressed", String(this.cleanView));
+    this.preview();
+  }
+  toggleSplitPreview() {
+    this.splitPreview = !this.splitPreview;
+    this.$("master-split").setAttribute("aria-pressed", String(this.splitPreview));
+    this.$("master-slide-preview").hidden = !this.splitPreview;
+    this.$("master-split-body").classList.toggle("is-split", this.splitPreview);
+    if (this.splitPreview) this.scheduleSlidePreview();
+  }
+  insertSnippet(kind) {
+    const input = this.$("master-text");
+    const snippets = {
+      slide: "\n\n# New slide\n\nAdd your notes here.\n",
+      subslide: "\n\n## Sub-slide\n\nDetails for this section.\n",
+      mermaid: "\n\n```mermaid\nflowchart LR\n  A[Idea] --> B[Sketch] --> C[Share]\n```\n",
+      table: "\n\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n",
+      callout: "\n\n> Key takeaway goes here.\n",
+    };
+    const snippet = snippets[kind];
+    if (!snippet) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + snippet + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + snippet.length;
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+  }
+  scheduleSlidePreview() {
+    clearTimeout(this.slidePreviewTimer);
+    this.slidePreviewTimer = setTimeout(() => this.w.run(() => this.renderSlidePreview()), 180);
+  }
+  async renderSlidePreview() {
+    if (!this.splitPreview || !this.documentId) return;
+    const p = this.current();
+    if (!p?.managed) return;
+    const input = this.$("master-text");
+    const cursor = input.selectionStart ?? 0;
+    const stage = this.$("master-preview-stage");
+    const label = this.$("master-preview-label");
+    let parsed;
+    try {
+      parsed = parseMaster(this.currentMasterSource());
+    } catch {
+      return;
+    }
+    if (!parsed.nodes.length) {
+      stage.replaceChildren(el("p", "Add a # heading to preview a slide."));
+      return;
+    }
+    // Map cursor position to the nearest heading in the displayed text.
+    const displayed = input.value;
+    const lines = displayed.slice(0, cursor).split("\n");
+    let headingIdx = -1;
+    for (const line of lines) if (/^#{1,6}\s+/.test(line)) headingIdx++;
+    const target = parsed.nodes[Math.max(0, Math.min(parsed.nodes.length - 1, headingIdx))];
+    const existing = p.nodes.find((n) => n.id === target.id);
+    this.previewNodeId = existing?.id || null;
+    this.$("master-jump").hidden = !existing;
+    label.textContent = `Slide preview · ${target.title}`;
+    if (!existing) {
+      stage.replaceChildren(
+        el("p", "New slide (click Apply to canvases to render it on the canvas)."),
+      );
+      return;
+    }
+    const data = await this.w.store.board(existing.boardId);
+    if (!data) return;
+    const svg = await this.w.S.exportScene(data.scene, {
+      type: "svg",
+      as: "blob",
+      padding: 8,
+      background: true,
+    });
+    const url = URL.createObjectURL(svg);
+    if (this.previewBlobUrl) URL.revokeObjectURL(this.previewBlobUrl);
+    this.previewBlobUrl = url;
+    const img = el("img");
+    img.src = url;
+    img.alt = target.title;
+    stage.replaceChildren(img);
   }
   async closeMaster(id) {
     const active = this.documentId === id;
@@ -267,7 +451,8 @@ export class ProjectUI {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.documentId && this.dirty) {
-      const source = this.$("master-text").value;
+      const source = this.currentMasterSource();
+      this.rawSourceBase = source;
       await this.w.store.draft(this.documentId, source, this.draftBase);
     }
   }
@@ -275,7 +460,7 @@ export class ProjectUI {
     const p = this.current();
     if (!p) return;
     this.$("master-title").textContent = `${p.title} / project.md`;
-    const input = this.$("master-text").value,
+    const input = this.currentMasterSource(),
       info = this.$("master-preview");
     try {
       const parsed = parseMaster(input),
@@ -302,7 +487,8 @@ export class ProjectUI {
     try {
       await this.saveDraft();
       const id = this.documentId,
-        result = await this.manager.apply(id, input.value, {
+        rawSource = this.currentMasterSource(),
+        result = await this.manager.apply(id, rawSource, {
           force,
           resources: this.pendingResources,
         });
@@ -310,11 +496,13 @@ export class ProjectUI {
       this.documentId = result.project.id;
       this.selectedId = result.project.id;
       if (!this.sourceTabs.includes(result.project.id)) this.sourceTabs.push(result.project.id);
-      input.value = result.source;
+      this.rawSourceBase = result.source;
+      input.value = this.cleanView ? stripMarkers(result.source) : result.source;
       this.draftBase = result.project.revision;
       this.dirty = false;
       this.w.notice = "Master Markdown applied. Existing drawings and positions were preserved.";
       this.w.render();
+      if (this.splitPreview) this.scheduleSlidePreview();
       await this.w.persistLayout();
     } finally {
       input.readOnly = false;
@@ -329,11 +517,13 @@ export class ProjectUI {
       const id = this.documentId;
       await this.w.store.draft(id, null, null);
       const p = await this.w.store.project(id);
-      input.value = p.source;
+      this.rawSourceBase = p.source;
+      input.value = this.cleanView ? stripMarkers(p.source) : p.source;
       this.pendingResources = null;
       this.draftBase = p.revision;
       this.dirty = false;
       this.w.render();
+      if (this.splitPreview) this.scheduleSlidePreview();
     } finally {
       input.readOnly = false;
     }
@@ -342,7 +532,7 @@ export class ProjectUI {
     if (this.documentId)
       this.w.download(
         "project.md",
-        new Blob([this.$("master-text").value], { type: "text/markdown" }),
+        new Blob([this.currentMasterSource()], { type: "text/markdown" }),
       );
   }
   async addImage(file) {
@@ -374,6 +564,13 @@ export class ProjectUI {
       open.setAttribute("aria-selected", String(this.documentId === id));
       open.setAttribute("aria-controls", "project-master");
       open.dataset.projectId = id;
+      open.onkeydown = (event) => this.w.handleTabKey(event, open);
+      open.onauxclick = (event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          this.w.run(() => this.closeMaster(id));
+        }
+      };
       tab.append(
         open,
         btn("×", () => this.w.run(() => this.closeMaster(id))),
@@ -396,8 +593,12 @@ export class ProjectUI {
     };
   }
   renderTree() {
-    const tree = this.$("project-tree"),
-      query = this.$("project-search").value.trim().toLowerCase();
+    const query = this.$("project-search").value.trim().toLowerCase();
+    if (this.sidebarMode === "slides") {
+      this.filmstrip.render(this.current(), query);
+      return;
+    }
+    const tree = this.$("project-tree");
     const signature = JSON.stringify([
       this.items,
       [...this.w.boards.values()].map((b) => [b.id, b.title, b.deletedAt, b.folderId]),
@@ -451,18 +652,50 @@ export class ProjectUI {
     tree.append(wrap);
     return wrap;
   }
-  /** Accepts a dragged section, nesting it under parentId (the project root when null). */
-  dropTarget(row, p, parentId = null) {
-    row.ondragover = (e) => e.preventDefault();
+  clearTreeDrop() {
+    for (const r of this.$("project-tree").querySelectorAll(".drop-before, .drop-inside, .drop-after"))
+      r.classList.remove("drop-before", "drop-inside", "drop-after");
+  }
+  /** Accepts a dragged section: top/bottom edges reorder siblings; middle nests inside. */
+  dropTarget(row, p, node = null) {
+    row.ondragover = (e) => {
+      e.preventDefault();
+      this.clearTreeDrop();
+      if (!node) {
+        row.classList.add("drop-inside");
+        return;
+      }
+      const rect = row.getBoundingClientRect();
+      const ratio = (e.clientY - rect.top) / Math.max(rect.height, 1);
+      if (ratio < 0.25) row.classList.add("drop-before");
+      else if (ratio > 0.75) row.classList.add("drop-after");
+      else row.classList.add("drop-inside");
+    };
+    row.ondragleave = () => row.classList.remove("drop-before", "drop-inside", "drop-after");
     row.ondrop = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      const mode = row.classList.contains("drop-before")
+        ? "before"
+        : row.classList.contains("drop-after")
+          ? "after"
+          : "inside";
+      this.clearTreeDrop();
       const data = e.dataTransfer.getData("application/x-scratchy-node");
       if (!data) return;
-      const [projectId, nodeId] = JSON.parse(data);
-      if (projectId === p.id) {
-        this.w.run(() => this.manager.edit(p.id, (s) => moveNode(s, nodeId, parentId)));
+      const [projectId, draggedId] = JSON.parse(data);
+      if (projectId !== p.id || draggedId === node?.id) return;
+      if (!node || mode === "inside") {
+        this.w.run(() => this.manager.edit(p.id, (s) => moveNode(s, draggedId, node?.id || null)));
+        return;
       }
+      const siblings = p.nodes.filter((x) => x.parentId === node.parentId);
+      const idx = siblings.findIndex((x) => x.id === node.id);
+      const beforeId = mode === "before" ? node.id : siblings[idx + 1]?.id || null;
+      if (beforeId === draggedId) return;
+      this.w.run(() =>
+        this.manager.edit(p.id, (s) => moveNode(s, draggedId, node.parentId, beforeId)),
+      );
     };
   }
   projectRow(tree, p, boards) {
@@ -510,7 +743,12 @@ export class ProjectUI {
       row.draggable = true;
       row.ondragstart = (e) =>
         e.dataTransfer.setData("application/x-scratchy-node", JSON.stringify([p.id, n.id]));
-      this.dropTarget(row, p, n.id);
+      row.ondragend = () => this.clearTreeDrop();
+      row.querySelector(".project-tree-label").ondblclick = (e) => {
+        e.stopPropagation();
+        this.w.run(() => this.renameNodePrompt(p.id, n.id));
+      };
+      this.dropTarget(row, p, n);
     }
   }
   /** Ordinary drawings (My sketches), in their legacy folders. */
@@ -574,6 +812,9 @@ export class ProjectUI {
       ),
       btn("Source", () => this.w.run(() => this.showMaster(p.id))),
       btn("Present", () => this.w.run(() => this.export(p.id, "present"))),
+      ...(n && !this.documentId
+        ? [btn("From here", () => this.w.run(() => this.export(p.id, "present", null, false, n.id)))]
+        : []),
       btn("Export…", () => this.w.run(() => this.exportMenu(p.id))),
     );
   }
@@ -625,7 +866,11 @@ export class ProjectUI {
           ),
         );
       action("Rename project", async () => {
-        const title = prompt("Project name", p.title)?.trim();
+        const title = await askText(this.w.root, {
+          title: "Rename project",
+          label: "Project name",
+          value: p.title,
+        });
         if (title) await this.manager.edit(id, (s) => setProjectTitle(s, title));
       });
       action("Duplicate project", () => this.manager.duplicateProject(id));
@@ -645,6 +890,18 @@ export class ProjectUI {
       });
     });
   }
+  async renameNodePrompt(id, nodeId) {
+    const p = this.items.find((p) => p.id === id),
+      n = p?.nodes.find((n) => n.id === nodeId);
+    if (!n) return;
+    await this.w.flushAll();
+    const title = await askText(this.w.root, {
+      title: "Rename canvas",
+      label: "Canvas name",
+      value: n.title,
+    });
+    if (title && title !== n.title) await this.manager.edit(id, (s) => renameNode(s, nodeId, title));
+  }
   async nodeMenu(id, nodeId) {
     const p = this.items.find((p) => p.id === id),
       n = p.nodes.find((n) => n.id === nodeId);
@@ -659,10 +916,7 @@ export class ProjectUI {
             }),
           ),
         );
-      action("Rename canvas", async () => {
-        const title = prompt("Canvas name", n.title)?.trim();
-        if (title) await this.manager.edit(id, (s) => renameNode(s, nodeId, title));
-      });
+      action("Rename canvas", () => this.renameNodePrompt(id, nodeId));
       action("Add child canvas", async () => {
         this.expanded.add(nodeId);
         const data = await this.manager.addCanvas(id, "New canvas", nodeId);
@@ -683,21 +937,46 @@ export class ProjectUI {
   }
   async move(id, nodeId) {
     const p = this.items.find((p) => p.id === id);
+    const descendants = new Set([nodeId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const n of p.nodes) {
+        if (descendants.has(n.parentId) && !descendants.has(n.id)) {
+          descendants.add(n.id);
+          added = true;
+        }
+      }
+    }
     return this.dialog("Move section", (body, d) => {
       const parent = el("select"),
         before = el("select");
       parent.setAttribute("aria-label", "New parent section");
       before.setAttribute("aria-label", "Place before section");
-      for (const select of [parent, before]) {
-        const o = el("option", select === parent ? "Project root" : "At end");
-        o.value = "";
-        select.append(o);
-        for (const n of p.nodes.filter((n) => n.id !== nodeId)) {
-          const o = el("option", `${"—".repeat(n.level - 1)} ${n.title}`);
-          o.value = n.id;
-          select.append(o);
-        }
+      const rootOpt = el("option", "Project root");
+      rootOpt.value = "";
+      parent.append(rootOpt);
+      for (const n of p.nodes.filter((n) => !descendants.has(n.id))) {
+        const o = el("option", `${"—".repeat(n.level - 1)} ${n.title}`);
+        o.value = n.id;
+        parent.append(o);
       }
+      const currentNode = p.nodes.find((n) => n.id === nodeId);
+      parent.value = currentNode?.parentId || "";
+      const populateSiblings = () => {
+        before.replaceChildren();
+        const endOpt = el("option", "At end");
+        endOpt.value = "";
+        before.append(endOpt);
+        const parentId = parent.value || null;
+        for (const n of p.nodes.filter((n) => n.id !== nodeId && n.parentId === parentId)) {
+          const o = el("option", n.title);
+          o.value = n.id;
+          before.append(o);
+        }
+      };
+      parent.onchange = populateSiblings;
+      populateSiblings();
       body.append(
         el("label", "Parent"),
         parent,
@@ -705,9 +984,6 @@ export class ProjectUI {
         before,
         btn("Move", () =>
           this.w.run(async () => {
-            const sibling = p.nodes.find((n) => n.id === before.value);
-            if (sibling && sibling.parentId !== (parent.value || null))
-              throw new Error("Choose a sibling within the selected parent.");
             await this.manager.edit(id, (s) =>
               moveNode(s, nodeId, parent.value || null, before.value || null),
             );
@@ -779,10 +1055,7 @@ export class ProjectUI {
       throw new Error("Restore a removed section through project history.");
     }
     await this.w.flushAll();
-    if (action === "rename") {
-      const title = prompt("Canvas name", n.title)?.trim();
-      if (title) await this.manager.edit(p.id, (s) => renameNode(s, n.id, title));
-    }
+    if (action === "rename") await this.renameNodePrompt(p.id, n.id);
     if (action === "duplicate") await this.manager.duplicateCanvas(p.id, n.id);
     if (action === "move") await this.move(p.id, n.id);
     if (action === "trash") await this.manager.edit(p.id, (s) => removeNode(s, n.id));
@@ -799,12 +1072,13 @@ export class ProjectUI {
         label,
         el(
           "p",
-          "PowerPoint keeps text editable and embeds drawings as images. PDF preserves the rendered canvas. ZIP contains project.md, canvases and images.",
+          "PowerPoint keeps text editable and embeds drawings as images. PDF preserves the rendered canvas. Quarto bundles slides.qmd with SVGs. ZIP contains project.md, canvases and images.",
         ),
       );
       for (const [kind, name] of [
         ["pptx", "PowerPoint (.pptx)"],
         ["pdf", "PDF slides"],
+        ["quarto", "Quarto slides (.qmd ZIP)"],
         ["zip", "Portable project ZIP"],
       ])
         body.append(
@@ -817,7 +1091,7 @@ export class ProjectUI {
         );
     });
   }
-  async export(id, kind, subtree = null, portable = false) {
+  async export(id, kind, subtree = null, portable = false, startNodeId = null) {
     await this.saveDraft();
     if (kind === "zip") {
       const p = this.items.find((p) => p.id === id);
@@ -845,15 +1119,33 @@ export class ProjectUI {
       );
       if (!proceed) return;
     }
-    if (kind === "present") return present(this.w, deck);
-    this.w.notice = `Preparing ${kind.toUpperCase()}…`;
+    if (kind === "present") {
+      const startIndex = startNodeId
+        ? Math.max(0, deck.slides.findIndex((s) => s.node.id === startNodeId))
+        : 0;
+      return present(this.w, deck, { startIndex });
+    }
+    const label = kind === "quarto" ? "Quarto deck" : kind.toUpperCase();
+    const progress = (done, total) => {
+      this.w.notice = `Preparing ${label} · slide ${done} / ${total}…`;
+      this.w.renderStatus();
+    };
+    this.w.notice = `Preparing ${label}…`;
     this.w.renderStatus();
-    const blob =
-      kind === "pptx"
-        ? await exportPowerPoint(this.w.S, deck, { portableFonts: portable })
-        : await exportPDF(this.w.S, deck);
-    this.w.download(`${deck.title.replace(/[^\w.-]/g, "-")}.${kind}`, blob);
-    this.w.notice = `${kind.toUpperCase()} exported · ${deck.slides.length} slides`;
+    let blob, ext;
+    if (kind === "pptx") {
+      blob = await exportPowerPoint(this.w.S, deck, { portableFonts: portable, progress });
+      ext = "pptx";
+    } else if (kind === "quarto") {
+      const doc = this.documents.find((d) => d.id === id);
+      blob = await exportQuarto(this.w.S, deck, { source: doc?.source || "", progress });
+      ext = "quarto.zip";
+    } else {
+      blob = await exportPDF(this.w.S, deck, { progress });
+      ext = "pdf";
+    }
+    this.w.download(`${deck.title.replace(/[^\w.-]/g, "-")}.${ext}`, blob);
+    this.w.notice = `${label} exported · ${deck.slides.length} slides`;
     this.w.renderStatus();
     return blob;
   }

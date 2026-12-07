@@ -4,7 +4,12 @@
 \alias{use_excalidraw_slides}
 \title{Hand-drawn Quarto slides}
 \usage{
-use_excalidraw_slides(path = "slides", file = "slides.qmd", overwrite = FALSE)
+use_excalidraw_slides(
+  path = "slides",
+  file = "slides.qmd",
+  overwrite = FALSE,
+  project = NULL
+)
 }
 \arguments{
 \item{path}{Folder for the presentation. Created if needed.}
@@ -12,6 +17,9 @@ use_excalidraw_slides(path = "slides", file = "slides.qmd", overwrite = FALSE)
 \item{file}{Name of the slides file.}
 
 \item{overwrite}{Replace existing files.}
+
+\item{project}{Optional \code{scratchy_project} (from \code{\link[=read_scratchy_project]{read_scratchy_project()}}) or
+path to a portable project ZIP/folder to pre-populate slides from.}
 }
 \value{
 The path of the slides file, invisibly.

@@ -195,13 +195,14 @@ export async function openWorkspace({
     const used = new Set();
     for (const record of [...(await t.all("boards")), ...(await t.all("revisions"))])
       for (const ref of Object.values(record.fileRefs || {})) used.add(ref.assetKey);
-    for (const version of await t.all("projectVersions"))
+    const projectVersions = await t.all("projectVersions");
+    for (const version of projectVersions) {
       for (const record of version.boards || [])
         for (const ref of Object.values(record.fileRefs || {})) used.add(ref.assetKey);
+      for (const ref of Object.values(version.project.resources || {})) used.add(ref.assetKey);
+    }
     for (const p of await t.all("projects"))
       for (const ref of Object.values(p.resources || {})) used.add(ref.assetKey);
-    for (const version of await t.all("projectVersions"))
-      for (const ref of Object.values(version.project.resources || {})) used.add(ref.assetKey);
     for (const asset of await t.all("assets"))
       if (!used.has(asset.key)) await t.delete("assets", asset.key);
   }
@@ -244,6 +245,14 @@ export async function openWorkspace({
     close() {
       channel?.close();
       db.close();
+    },
+    kvGet(key) {
+      return read(["kv"], (t) => t.get("kv", key));
+    },
+    kvSet(key, value) {
+      return run(["kv"], "readwrite", (t) =>
+        value === undefined || value === null ? t.delete("kv", key) : t.put("kv", value, key),
+      );
     },
     list: () =>
       read(["boards", "folders", "workspace", "projects", "documents"], async (t) => ({

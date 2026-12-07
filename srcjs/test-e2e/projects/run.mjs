@@ -789,6 +789,56 @@ try {
       await c.close();
     },
   );
+  await check(
+    "left-sidebar slide filmstrip, split Markdown preview, rich Markdown blocks and Quarto export work",
+    async () => {
+      await page.locator("#sidebar-mode-slides").click();
+      await page.locator("#project-filmstrip:not([hidden]) .filmstrip-item").first().waitFor();
+      const slidesCount = await page.locator("#project-filmstrip .filmstrip-item").count();
+      expect(slidesCount >= 2, `expected filmstrip cards, got ${slidesCount}`);
+      await page.locator("#sidebar-mode-outline").click();
+
+      const rich = await page.evaluate(async () => {
+        const w = window.scratchy.workspace;
+        const md = [
+          "---",
+          "title: Quarto Rich Deck",
+          "---",
+          "# Intro",
+          "",
+          "> Hand-drawn callout",
+          "",
+          "| A | B |",
+          "| --- | --- |",
+          "| 1 | 2 |",
+          "",
+          "```mermaid",
+          "flowchart LR",
+          "  Start --> Done",
+          "```",
+        ].join("\n");
+        const r = await w.projects.manager.create("Quarto Rich Deck", md);
+        await w.projects.showMaster(r.project.id);
+        return { id: r.project.id, boardId: r.project.nodes[0].boardId };
+      });
+      await page.locator("#master-clean").click();
+      const cleanText = await page.locator("#master-text").inputValue();
+      expect(!cleanText.includes("<!-- scratchy:"), "Clean view did not hide markers");
+      await page.locator("#master-clean").click();
+      await page.locator("#master-split").click();
+      await page.locator("#master-slide-preview:not([hidden]) img").waitFor({ timeout: 15000 });
+      await page.locator("#master-split").click();
+
+      const [qDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.evaluate((id) => window.scratchy.workspace.projects.export(id, "quarto"), rich.id),
+      ]);
+      const qFiles = unzipSync(new Uint8Array(await readFile(await qDownload.path())));
+      expect(Boolean(qFiles["slides.qmd"]), "missing slides.qmd");
+      expect(strFromU8(qFiles["slides.qmd"]).includes("excalidraw-revealjs"), "missing format");
+      await page.evaluate((id) => window.scratchy.workspace.switchTo(id), rich.boardId);
+    },
+  );
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

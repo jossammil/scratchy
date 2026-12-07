@@ -35,6 +35,7 @@ const element = (type, id, props) => ({
   locked: false,
   ...props,
 });
+const nonce = () => Math.floor(Math.random() * 2147483647);
 const dimensions = (text, size, width) =>
   Math.max(
     size * 1.3,
@@ -44,21 +45,50 @@ const dimensions = (text, size, width) =>
       size *
       1.3,
   );
+const shortHash = (value) => {
+  let h = 2166136261;
+  const s = String(value || "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+};
 export function projectScene(
   projectId,
   node,
   previous = emptyScene(),
-  { reflow = false, resources = {} } = {},
+  { reflow = false, resources = {}, mermaidScenes = {} } = {},
 ) {
   const old = previous.elements || [],
     frameId = `slide_${node.id}`,
-    frame =
-      old.find((e) => e.id === frameId) ||
-      element("frame", frameId, { ...SLIDE, name: node.title, locked: true });
-  const live = old.filter((e) => !e.isDeleted),
-    generated = new Map(
-      live.filter((e) => binding(e)?.nodeId === node.id).map((e) => [binding(e).blockId, e]),
-    );
+    existingFrame = old.find((e) => e.id === frameId),
+    frame = existingFrame
+      ? existingFrame.name === node.title
+        ? existingFrame
+        : {
+            ...existingFrame,
+            name: node.title,
+            version: (existingFrame.version || 1) + 1,
+            versionNonce: nonce(),
+            updated: Date.now(),
+          }
+      : element("frame", frameId, { ...SLIDE, name: node.title, locked: true });
+  const live = old.filter((e) => !e.isDeleted);
+  const generatedAll = new Map();
+  for (const e of live) {
+    const b = binding(e);
+    if (b?.nodeId === node.id) {
+      if (!generatedAll.has(b.blockId)) generatedAll.set(b.blockId, []);
+      generatedAll.get(b.blockId).push(e);
+    }
+  }
+  const generated = new Map(
+    [...generatedAll.entries()].map(([id, list]) => [
+      id,
+      list.find((e) => !binding(e)?.part) || list[0],
+    ]),
+  );
   const required = new Set(node.blocks.map((b) => b.id));
   if (!node.hidden) required.add("title");
   const elements = live.filter(
@@ -98,7 +128,7 @@ export function projectScene(
             ? base.height
             : dimensions(value, base.fontSize || size, base.width || 1152),
         version: base.version + 1,
-        versionNonce: Math.floor(Math.random() * 2147483647),
+        versionNonce: nonce(),
         updated: Date.now(),
       },
       {
@@ -123,31 +153,257 @@ export function projectScene(
       if (resource) {
         const fileId = resource.id || `asset_${block.id}`;
         files[fileId] = { ...resource, id: fileId };
-        const image = tagged(
+        const base =
           (prior?.type === "image" ? prior : null) ||
-            element("image", `md_${node.id}_${block.id}`, {
-              x: 64,
-              y,
-              width: 640,
-              height: 300,
-              fileId,
-              scale: [1, 1],
-              status: "saved",
-              frameId,
-            }),
+          element("image", `md_${node.id}_${block.id}`, {
+            x: 64,
+            y,
+            width: 640,
+            height: 300,
+            fileId,
+            scale: [1, 1],
+            status: "saved",
+            frameId,
+          });
+        const changed = base.fileId !== fileId || reflow || !prior;
+        const image = tagged(
+          {
+            ...base,
+            fileId,
+            ...(reflow ? { x: 64, y, frameId } : {}),
+            ...(changed
+              ? { version: (base.version || 1) + 1, versionNonce: nonce(), updated: Date.now() }
+              : {}),
+          },
           { projectId, nodeId: node.id, blockId: block.id, kind: "image", role: "generated" },
         );
-        image.fileId = fileId;
         elements.push(image);
-        y += image.height + 24;
+        y = Math.max(y, image.y + image.height + 24);
       } else {
         text(block.id, `[Missing image: ${block.url}]`, "missing-image", y);
         y += 70;
       }
+    } else if (block.kind === "blockquote") {
+      const priorGroup = generatedAll.get(block.id) || [];
+      const priorBox = priorGroup.find((e) => e.type === "rectangle");
+      const priorText = priorGroup.find((e) => e.type === "text");
+      const boxId = priorBox?.id || `md_${node.id}_${block.id}_box`;
+      const textId = priorText?.id || `md_${node.id}_${block.id}`;
+      const width = priorBox && !reflow ? priorBox.width : 1120;
+      const textH = dimensions(block.text, priorText?.fontSize || 24, Math.max(200, width - 40));
+      const height = Math.max(priorBox && !reflow ? priorBox.height : 72, textH + 28);
+      const box = tagged(
+        {
+          ...(priorBox ||
+            element("rectangle", boxId, {
+              x: 64,
+              y,
+              width,
+              height,
+              strokeColor: "#e67700",
+              backgroundColor: "#fff3bf",
+              fillStyle: "hachure",
+              strokeWidth: 2,
+              roundness: { type: 3 },
+              frameId,
+            })),
+          ...(reflow ? { x: 64, y, width: 1120, frameId } : {}),
+          height,
+          boundElements: [{ id: textId, type: "text" }],
+          version: (priorBox?.version || 1) + 1,
+          versionNonce: nonce(),
+          updated: Date.now(),
+        },
+        {
+          projectId,
+          nodeId: node.id,
+          blockId: block.id,
+          kind: "blockquote",
+          part: "box",
+          role: "generated",
+        },
+      );
+      const label = tagged(
+        {
+          ...(priorText ||
+            element("text", textId, {
+              x: box.x + 20,
+              y: box.y + Math.max(12, (box.height - textH) / 2),
+              width: Math.max(160, box.width - 40),
+              fontSize: 24,
+              fontFamily: 5,
+              strokeColor: "#5c3c00",
+              textAlign: "left",
+              verticalAlign: "middle",
+              autoResize: false,
+              lineHeight: 1.3,
+              frameId,
+            })),
+          x: box.x + 20,
+          y: box.y + Math.max(12, (box.height - textH) / 2),
+          width: Math.max(160, box.width - 40),
+          height: textH,
+          containerId: box.id,
+          text: block.text,
+          originalText: block.text,
+          version: (priorText?.version || 1) + 1,
+          versionNonce: nonce(),
+          updated: Date.now(),
+        },
+        { projectId, nodeId: node.id, blockId: block.id, kind: "blockquote", role: "generated" },
+      );
+      elements.push(box, label);
+      y = Math.max(y, box.y + box.height + 24);
+    } else if (block.kind === "table" && block.table) {
+      const priorGroup = generatedAll.get(block.id) || [];
+      const hash = shortHash(block.markdown);
+      const reusable =
+        !reflow &&
+        priorGroup.length > 0 &&
+        priorGroup.every((e) => binding(e)?.tableHash === hash);
+      if (reusable) {
+        elements.push(...priorGroup);
+        const maxBottom = Math.max(...priorGroup.map((e) => e.y + e.height));
+        y = Math.max(y, maxBottom + 24);
+      } else {
+        const cols = block.table.headers.length;
+        const rows = [block.table.headers, ...block.table.rows];
+        const tableW = 1152;
+        const colW = Math.floor(tableW / cols);
+        const rowH = 48;
+        const groupId = `grp_${node.id}_${block.id}`;
+        const originX = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.x)) : 64;
+        const originY = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.y)) : y;
+        rows.forEach((cells, rIdx) => {
+          const isHeader = rIdx === 0;
+          cells.forEach((cell, cIdx) => {
+            const cx = originX + cIdx * colW;
+            const cy = originY + rIdx * rowH;
+            const rectId = `md_${node.id}_${block.id}_r${rIdx}c${cIdx}`;
+            const txtId = `${rectId}_t`;
+            const meta = {
+              projectId,
+              nodeId: node.id,
+              blockId: block.id,
+              kind: "table",
+              tableHash: hash,
+              role: "generated",
+            };
+            elements.push(
+              tagged(
+                element("rectangle", rectId, {
+                  x: cx,
+                  y: cy,
+                  width: colW,
+                  height: rowH,
+                  strokeColor: "#495057",
+                  backgroundColor: isHeader ? "#e7f5ff" : rIdx % 2 ? "#ffffff" : "#f8f9fa",
+                  fillStyle: "solid",
+                  strokeWidth: isHeader ? 2 : 1,
+                  roughness: 1,
+                  groupIds: [groupId],
+                  boundElements: [{ id: txtId, type: "text" }],
+                  frameId,
+                  versionNonce: nonce(),
+                }),
+                { ...meta, part: "cell" },
+              ),
+              tagged(
+                element("text", txtId, {
+                  x: cx + 10,
+                  y: cy + 10,
+                  width: Math.max(40, colW - 20),
+                  height: rowH - 20,
+                  text: cell,
+                  originalText: cell,
+                  fontSize: isHeader ? 20 : 18,
+                  fontFamily: 5,
+                  strokeColor: "#1e1e1e",
+                  textAlign: "left",
+                  verticalAlign: "middle",
+                  containerId: rectId,
+                  autoResize: false,
+                  lineHeight: 1.25,
+                  groupIds: [groupId],
+                  frameId,
+                  versionNonce: nonce(),
+                }),
+                { ...meta, part: "text" },
+              ),
+            );
+          });
+        });
+        y = Math.max(y, originY + rows.length * rowH + 24);
+      }
+    } else if (block.kind === "mermaid") {
+      const priorGroup = generatedAll.get(block.id) || [];
+      const hash = shortHash(block.text);
+      const reusable =
+        !reflow &&
+        priorGroup.length > 0 &&
+        priorGroup.every((e) => binding(e)?.mermaidHash === hash);
+      const rendered = mermaidScenes[block.id];
+      if (reusable) {
+        elements.push(...priorGroup);
+        const maxBottom = Math.max(...priorGroup.map((e) => e.y + e.height));
+        y = Math.max(y, maxBottom + 24);
+      } else if (rendered?.elements?.length) {
+        const valid = rendered.elements.filter((e) => !e.isDeleted);
+        const minX = Math.min(...valid.map((e) => e.x));
+        const minY = Math.min(...valid.map((e) => e.y));
+        const maxX = Math.max(...valid.map((e) => e.x + (e.width || 0)));
+        const maxY = Math.max(...valid.map((e) => e.y + (e.height || 0)));
+        const originX = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.x)) : 64;
+        const originY = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.y)) : y;
+        const dx = originX - minX;
+        const dy = originY - minY;
+        const groupId = `grp_${node.id}_${block.id}`;
+        const idMap = new Map(valid.map((e, idx) => [e.id, `md_${node.id}_${block.id}_${idx}`]));
+        if (rendered.files) Object.assign(files, rendered.files);
+        for (const src of valid) {
+          const copy = {
+            ...structuredClone(src),
+            id: idMap.get(src.id),
+            x: src.x + dx,
+            y: src.y + dy,
+            frameId,
+            groupIds: [...new Set([...(src.groupIds || []), groupId])],
+            versionNonce: nonce(),
+            updated: Date.now(),
+          };
+          if (copy.containerId) copy.containerId = idMap.get(copy.containerId) || null;
+          if (copy.boundElements)
+            copy.boundElements = copy.boundElements
+              .map((b) => ({ ...b, id: idMap.get(b.id) }))
+              .filter((b) => b.id);
+          for (const key of ["startBinding", "endBinding"])
+            if (copy[key]?.elementId && idMap.has(copy[key].elementId))
+              copy[key] = { ...copy[key], elementId: idMap.get(copy[key].elementId) };
+          elements.push(
+            tagged(copy, {
+              projectId,
+              nodeId: node.id,
+              blockId: block.id,
+              kind: "mermaid",
+              mermaidHash: hash,
+              role: "generated",
+            }),
+          );
+        }
+        y = Math.max(y, originY + (maxY - minY) + 24);
+      } else {
+        const msg = rendered?.error
+          ? `[Mermaid diagram error: ${rendered.error}]\n${block.text}`
+          : block.text;
+        const e = text(block.id, msg, "code", y, 20);
+        y = Math.max(y, e.y + e.height + 24);
+      }
     } else {
       const e = text(block.id, block.text, block.kind, y);
-      if (block.links?.length === 1 && /^https?:\/\//i.test(block.links[0]))
-        e.link = block.links[0];
+      const singleLink =
+        block.links?.length === 1 && /^https?:\/\//i.test(block.links[0]) ? block.links[0] : null;
+      if (singleLink) e.link = singleLink;
+      else if (binding(e).role === "generated") e.link = null;
       if (binding(e).role !== "annotation") y = Math.max(y, e.y + e.height + 24);
     }
   }
@@ -156,7 +412,7 @@ export function projectScene(
   return {
     ...previous,
     type: "excalidraw",
-    elements: [{ ...frame, name: node.title }, ...elements],
+    elements: [frame, ...elements],
     files,
   };
 }
@@ -196,14 +452,23 @@ export function ensureFrame(scene, nodeId, title) {
 }
 export function cloneScene(scene, projectId, nodeId) {
   const ids = new Map(scene.elements.map((e) => [e.id, uid()]));
+  const primaryFrame = scene.elements.find(
+    (e) => e.type === "frame" && e.id.startsWith("slide_") && !e.isDeleted,
+  );
+  if (primaryFrame) ids.set(primaryFrame.id, `slide_${nodeId}`);
+  const groups = new Map();
+  const mapGroup = (g) => {
+    if (!groups.has(g)) groups.set(g, uid());
+    return groups.get(g);
+  };
   return {
     ...structuredClone(scene),
     elements: scene.elements.map((e) => {
       const next = {
         ...structuredClone(e),
-        id: e.type === "frame" ? `slide_${nodeId}` : ids.get(e.id),
-        frameId: e.frameId ? `slide_${nodeId}` : null,
-        groupIds: [],
+        id: ids.get(e.id),
+        frameId: e.frameId ? ids.get(e.frameId) || `slide_${nodeId}` : null,
+        groupIds: (e.groupIds || []).map(mapGroup),
       };
       if (next.containerId) next.containerId = ids.get(next.containerId) || null;
       if (next.boundElements)

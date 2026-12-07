@@ -10,8 +10,9 @@
 #' handwriting font only where the fonts are installed (see
 #' [exc_install_fonts()]).
 #'
-#' @param x An `exc_scene`, a ggplot, a [sketch()], or a list of these. A
-#'   scene with frames becomes one slide per frame.
+#' @param x An `exc_scene`, a `scratchy_project` (from [read_scratchy_project()]),
+#'   a ggplot, a [sketch()], or a list of these. A scene with frames becomes one
+#'   slide per frame.
 #' @param path Output `.pptx` file.
 #' @param titles Slide titles (recycled). `NULL` or `NA` keeps the frame
 #'   name for frame slides and leaves other slides without a title.
@@ -20,6 +21,7 @@
 #' @param text `"outline"` or `"font"`; see above.
 #' @param template Optional `.pptx`/`.potx` file to use as the template.
 #' @param scale Pixel density for pictures when `vector = FALSE`.
+#' @param notes Optional character vector of PowerPoint speaker notes (recycled).
 #' @return `path`, invisibly.
 #' @export
 #' @examples
@@ -30,7 +32,7 @@
 #'          titles = c("What people drive", "How it works"))
 #' }
 exc_pptx <- function(x, path, titles = NULL, vector = TRUE, text = c("outline", "font"),
-                     template = NULL, scale = 2) {
+                     template = NULL, scale = 2, notes = NULL) {
   rlang::check_installed(c("officer", "rvg"))
   text <- match.arg(text)
   slides <- pptx_slides(x)
@@ -40,9 +42,13 @@ exc_pptx <- function(x, path, titles = NULL, vector = TRUE, text = c("outline", 
       if (!is.na(titles[[i]])) slides[[i]]$title <- titles[[i]]
     }
   }
+  if (!is.null(notes)) {
+    notes <- rep_len(as.character(notes), length(slides))
+  }
   doc <- if (is.null(template)) officer::read_pptx() else officer::read_pptx(template)
   size <- officer::slide_size(doc)
-  for (sl in slides) {
+  for (i in seq_along(slides)) {
+    sl <- slides[[i]]
     has_title <- !is.null(sl$title) && !is.na(sl$title) && nzchar(sl$title)
     doc <- officer::add_slide(doc, layout = if (has_title) "Title Only" else "Blank",
                               master = "Office Theme")
@@ -71,6 +77,9 @@ exc_pptx <- function(x, path, titles = NULL, vector = TRUE, text = c("outline", 
       officer::external_img(png_file, width = w, height = h)
     }
     doc <- officer::ph_with(doc, value, location = loc)
+    if (!is.null(notes) && !is.na(notes[[i]]) && nzchar(notes[[i]])) {
+      doc <- officer::set_notes(doc, value = notes[[i]], location = officer::notes_location_type("body"))
+    }
   }
   print(doc, target = path)
   invisible(path)
@@ -83,6 +92,17 @@ slide_canvas <- function(scene) {
 }
 
 pptx_slides <- function(x) {
+  if (inherits(x, "scratchy_project")) {
+    included <- Filter(function(s) isTRUE(s$include), x$slides)
+    if (!length(included)) cli::cli_abort("The project has no included slides.")
+    return(lapply(included, function(s) {
+      els <- Filter(function(e) !(e$type %in% c("frame", "magicframe")), s$scene$elements)
+      els <- lapply(els, function(e) set_null(e, "frameId"))
+      sub <- new_scene(els, s$scene$appState, s$scene$files,
+                       s$scene$meta[setdiff(names(s$scene$meta), "size")])
+      list(scene = sub, title = s$title)
+    }))
+  }
   if (inherits(x, c("exc_scene", "ggplot", "exc_sketch")) || !is.list(x)) x <- list(x)
   out <- list()
   for (item in x) {

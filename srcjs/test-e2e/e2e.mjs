@@ -109,6 +109,16 @@ await check("adds a sticker library to Excalidraw's library", async () => {
   return `${await page.locator(".library-unit").count()} stickers`;
 });
 
+await check("searches stickers and inserts one with a click", async () => {
+  await openTab("stickers");
+  const before = (await scene()).length;
+  await page.locator(".exr-sticker-search").fill("heart");
+  await page.locator(".exr-sticker-tile").first().waitFor({ timeout: 10000 });
+  await page.locator(".exr-sticker-tile").first().click();
+  await page.waitForFunction((n) => window.scratchy.ctrl.getSceneData().elements.filter((e) => !e.isDeleted).length > n, before);
+  await page.locator(".exr-sticker-search").fill("");
+});
+
 await check("adds an Open Peeps person", async () => {
   await openTab("people");
   await sidebarButton("Add person").click();

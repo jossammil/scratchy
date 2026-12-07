@@ -53,3 +53,41 @@ test_that("fonts install into a chosen folder", {
   expect_true(all(file.exists(paths)))
   expect_true("Excalifont-Regular.ttf" %in% basename(paths))
 })
+
+test_that("read_scratchy_project() reads project folders and ZIPs into exc_pptx() and Quarto", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "canvases"), recursive = TRUE)
+  s1 <- exc_scene(exc_rect(20, 20, 120, 60, label = "One"))
+  s2 <- exc_scene(exc_ellipse(20, 20, 120, 60, label = "Two"))
+  write_excalidraw(s1, file.path(dir, "canvases", "01-First--node1111.excalidraw"))
+  write_excalidraw(s2, file.path(dir, "canvases", "02-Second--node2222.excalidraw"))
+  writeLines(c(
+    "---",
+    'title: "Browser Deck"',
+    "---",
+    "<!-- scratchy:node node1111 -->",
+    "# First slide",
+    "<!-- scratchy:node node2222 excluded -->",
+    "# Hidden slide"
+  ), file.path(dir, "project.md"))
+
+  proj <- read_scratchy_project(dir)
+  expect_s3_class(proj, "scratchy_project")
+  expect_equal(proj$title, "Browser Deck")
+  expect_equal(length(proj$slides), 2)
+  expect_true(proj$slides[[1]]$include)
+  expect_false(proj$slides[[2]]$include)
+
+  qmd_dir <- withr::local_tempdir()
+  qmd <- suppressMessages(use_excalidraw_slides(qmd_dir, project = proj))
+  expect_true(file.exists(qmd))
+  expect_true(file.exists(file.path(qmd_dir, "slides", "slide-01.svg")))
+  expect_match(paste(readLines(qmd), collapse = "\n"), "## First slide", fixed = TRUE)
+
+  skip_if_not_installed("officer")
+  skip_if_not_installed("rvg")
+  pptx_file <- withr::local_tempfile(fileext = ".pptx")
+  exc_pptx(proj, pptx_file, notes = "Speaker note for slide one")
+  doc <- officer::read_pptx(pptx_file)
+  expect_equal(length(doc), 1)
+})

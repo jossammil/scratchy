@@ -300,8 +300,11 @@ try {
         window.sameController = window.scratchy.ctrl;
         return window.scratchy.workspace.activeId;
       });
-      page.once("dialog", (d) => d.accept("Renamed copy"));
       await page.locator("#ws-actions").selectOption("rename");
+      const modal = page.locator("dialog.ws-prompt[open]");
+      await modal.waitFor();
+      await modal.locator("input").fill("Renamed copy");
+      await modal.locator('button[type="submit"]').click();
       await page.waitForFunction(
         () => window.scratchy.workspace.active.board.title === "Renamed copy",
       );
@@ -703,6 +706,31 @@ try {
     } finally {
       await context.setOffline(false);
     }
+  });
+  await check("command palette, split view, and standalone-to-deck assembly work", async () => {
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.press(`${mod}+k`);
+    await page.locator("#ws-palette[open]").waitFor();
+    await page.locator("#ws-palette-input").fill("Split");
+    await page.locator("#ws-palette-input").press("Enter");
+    await page.waitForFunction(() => Boolean(window.scratchy.workspace.splitId));
+    expect(
+      await page.locator("#ws-editors.is-split").isVisible(),
+      "split view did not activate",
+    );
+    await page.locator("#ws-split").click();
+    await page.waitForFunction(() => !window.scratchy.workspace.splitId);
+
+    const deck = await page.evaluate(async () => {
+      const w = window.scratchy.workspace;
+      const ids = [...w.boards.values()]
+        .filter((b) => !b.deletedAt && b.projectId === "my-sketches")
+        .slice(0, 2)
+        .map((b) => b.id);
+      const res = await w.projects.manager.createFromBoards("Assembled Deck", ids);
+      return { count: res.project.nodes.length, title: res.project.title };
+    });
+    expect(deck.title === "Assembled Deck" && deck.count === 2, JSON.stringify(deck));
   });
   await check("no browser page errors", async () => expect(errors.length === 0, errors.join("\n")));
 } finally {

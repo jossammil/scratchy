@@ -1,0 +1,210 @@
+// Command palette (Cmd/Ctrl+K): instant keyboard navigation across boards,
+// project slides, and workspace actions.
+import { el } from "./dom.js";
+import { normalize } from "./model.js";
+
+export class CommandPalette {
+  constructor(workspace) {
+    this.w = workspace;
+    this.dialog = el("dialog", undefined, "ws-palette");
+    this.dialog.id = "ws-palette";
+    this.dialog.setAttribute("aria-label", "Command palette");
+    this.input = el("input");
+    this.input.type = "search";
+    this.input.id = "ws-palette-input";
+    this.input.placeholder = "Jump to a board, slide, or run a command…";
+    this.input.setAttribute("aria-label", "Search boards and commands");
+    this.list = el("div", undefined, "ws-palette-list");
+    this.list.setAttribute("role", "listbox");
+    this.dialog.append(this.input, this.list);
+    workspace.root.append(this.dialog);
+    this.items = [];
+    this.selected = 0;
+
+    this.input.oninput = () => this.render();
+    this.input.onkeydown = (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (this.items.length) this.select((this.selected + 1) % this.items.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this.items.length)
+          this.select((this.selected - 1 + this.items.length) % this.items.length);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        this.runSelected();
+      }
+    };
+    this.dialog.onclick = (e) => {
+      if (e.target === this.dialog) this.dialog.close();
+    };
+  }
+  open() {
+    this.input.value = "";
+    this.selected = 0;
+    this.render();
+    if (!this.dialog.open) this.dialog.showModal();
+    this.input.focus();
+  }
+  entries() {
+    const w = this.w;
+    const p = w.projects.current();
+    const n = w.projects.node();
+    const list = [
+      {
+        kind: "Action",
+        title: "New drawing / slide",
+        subtitle: p?.managed ? `Add canvas to ${p.title}` : "Create a blank board",
+        run: () => w.createBoard(),
+      },
+      {
+        kind: "Action",
+        title: "New Markdown project",
+        subtitle: "Create a nested multi-board presentation project",
+        run: () => w.projects.create(),
+      },
+      {
+        kind: "Action",
+        title: w.projects.sidebarMode === "slides" ? "Switch sidebar to Outline" : "Switch sidebar to Slides filmstrip",
+        subtitle: "Toggle thumbnail slide rail in left sidebar",
+        run: () =>
+          w.projects.setSidebarMode(w.projects.sidebarMode === "slides" ? "outline" : "slides"),
+      },
+      {
+        kind: "Action",
+        title: w.splitId ? "Close split view" : "Toggle side-by-side split view",
+        subtitle: "Edit two boards side by side",
+        run: () => w.toggleSplit(),
+      },
+      {
+        kind: "Action",
+        title: "All boards",
+        subtitle: "Browse, search, assemble decks, or restore ZIP (Ctrl+P)",
+        run: () => w.showCollection(),
+      },
+      {
+        kind: "Action",
+        title: "Back up workspace ZIP",
+        subtitle: "Export all boards, projects, history and assets",
+        run: () => w.backup(),
+      },
+    ];
+    if (p?.managed) {
+      list.push(
+        {
+          kind: "Project",
+          title: `Open Master Markdown (${p.title})`,
+          subtitle: "Edit project.md source with split preview",
+          run: () => w.projects.showMaster(p.id),
+        },
+        {
+          kind: "Project",
+          title: `Present ${p.title}`,
+          subtitle: "Start read-only browser slideshow from slide 1",
+          run: () => w.projects.export(p.id, "present"),
+        },
+      );
+      if (n) {
+        list.push({
+          kind: "Project",
+          title: `Present from current slide (${n.title})`,
+          subtitle: p.title,
+          run: () => w.projects.export(p.id, "present", null, false, n.id),
+        });
+      }
+      list.push(
+        {
+          kind: "Export",
+          title: `Export ${p.title} to PowerPoint (.pptx)`,
+          subtitle: "Editable text over layered drawings",
+          run: () => w.projects.export(p.id, "pptx"),
+        },
+        {
+          kind: "Export",
+          title: `Export ${p.title} to PDF`,
+          subtitle: "High-resolution rendered slides",
+          run: () => w.projects.export(p.id, "pdf"),
+        },
+        {
+          kind: "Export",
+          title: `Export ${p.title} to Quarto (.qmd ZIP)`,
+          subtitle: "Ready for excalidraw-revealjs",
+          run: () => w.projects.export(p.id, "quarto"),
+        },
+      );
+    }
+    if (w.mirror?.supported) {
+      list.push({
+        kind: "Backup",
+        title: w.mirror.active ? "Sync local mirror folder now" : "Mirror workspace to local folder…",
+        subtitle: w.mirror.label(),
+        run: () => (w.mirror.active ? w.mirror.syncNow() : w.mirror.connect()),
+      });
+    }
+    const projectMap = new Map(w.projects.items.map((proj) => [proj.id, proj]));
+    for (const b of [...w.boards.values()]
+      .filter((b) => !b.deletedAt)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)) {
+      const proj = projectMap.get(b.projectId);
+      const sub = proj?.managed
+        ? proj.title
+        : w.folderPath(b.folderId) || proj?.title || "My sketches";
+      list.push({
+        kind: proj?.managed ? "Slide" : "Board",
+        title: b.title,
+        subtitle: sub,
+        search: `${b.title} ${sub} ${(b.labels || []).map((l) => l.text).join(" ")}`,
+        run: () => w.switchTo(b.id),
+      });
+    }
+    return list;
+  }
+  render() {
+    const words = normalize(this.input.value).trim().split(/\s+/).filter(Boolean);
+    this.items = this.entries()
+      .filter((item) => {
+        if (!words.length) return true;
+        const hay = normalize(item.search || `${item.title} ${item.subtitle} ${item.kind}`);
+        return words.every((w) => hay.includes(w));
+      })
+      .slice(0, 40);
+    this.selected = Math.min(this.selected, Math.max(0, this.items.length - 1));
+    this.list.replaceChildren();
+    if (!this.items.length) {
+      this.list.append(el("p", "No matching boards or commands.", "ws-palette-empty"));
+      return;
+    }
+    this.items.forEach((item, i) => {
+      const row = el("button", undefined, `ws-palette-item${i === this.selected ? " selected" : ""}`);
+      row.type = "button";
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(i === this.selected));
+      row.append(
+        el("span", item.kind, "ws-palette-kind"),
+        el("span", item.title, "ws-palette-title"),
+        el("small", item.subtitle, "ws-palette-sub"),
+      );
+      row.onmouseenter = () => this.select(i);
+      row.onclick = () => {
+        this.selected = i;
+        this.runSelected();
+      };
+      this.list.append(row);
+    });
+  }
+  select(index) {
+    this.selected = index;
+    const rows = this.list.querySelectorAll(".ws-palette-item");
+    rows.forEach((r, i) => {
+      r.classList.toggle("selected", i === index);
+      r.setAttribute("aria-selected", String(i === index));
+    });
+    rows[index]?.scrollIntoView({ block: "nearest" });
+  }
+  runSelected() {
+    const item = this.items[this.selected];
+    if (!item) return;
+    this.dialog.close();
+    this.w.run(() => item.run());
+  }
+}
