@@ -44,13 +44,14 @@ Canvas text changes flow back into the master after editing finishes, including 
 
 ## Presentations
 
-New canvases have a 1280 × 720 slide frame. Slides follow heading order, depth first. Exclude a canvas through its actions, or present just one section and its descendants. **Present** opens a read-only browser slideshow with arrow keys, Page Up/Down, Home/End, fullscreen and Escape.
+New canvases have a 1280 × 720 slide frame. Slides follow heading order, depth first. Exclude a canvas through its actions, or present just one section and its descendants. The explorer's **Slides** view shows the deck as thumbnails; drag one to reorder the slides, which moves the section in the master. **Present** (or the command palette's **Present from current slide**) opens a read-only browser slideshow with arrow keys, Page Up/Down, Home/End, click or swipe, `F` for fullscreen, `B` for a blank screen and Escape. Selecting boards (or a folder) in **All boards** and choosing **Create slide deck** makes a new project from copies of them, leaving the originals in place.
 
 **Export…** offers:
 
 - **PowerPoint**: editable text boxes with their canvas positions, colors, sizes and fonts; drawings and images are embedded as transparent raster layers in stacking order. The target computer needs the named fonts for matching metrics. Choose Arial for more portable editable text. PowerPoint is an editable approximation; it does not preserve every Excalidraw text/font detail.
 - **PDF**: rendered slide frames at double resolution, retaining the browser's canvas appearance. Pages use each frame's size.
-- **Portable project ZIP**: `project.md`, readable nested `canvases/` files, relative images and a recovery manifest. It includes the current project and excludes historical versions and trash.
+- **Portable project ZIP**: `project.md`, readable nested `canvases/` files, relative images and a recovery manifest. It includes the current project and excludes historical versions and trash. R reads it with `read_scratchy_project()`.
+- **Quarto**: a ZIP with `slides.qmd` in the `excalidraw-revealjs` format, one SVG per slide and the editable `.excalidraw` canvases.
 
 Drafts must be applied or discarded before presenting/exporting. Each deck uses one frozen snapshot. Content outside a slide frame is identified for review and clipped at the frame boundary. Full workspace ZIP remains the recovery format for project history, board history, trash, drafts, libraries and tabs. Both ZIP types restore from **All boards → Restore ZIP…**. Old version-one backups still import. Restoring preserves existing projects; conflicts become separate projects with independent canvas IDs, and repeat imports skip identical copies. Ordinary files can also be opened directly; importing `.md` creates a new project. The manifest is the authoritative recovery source, so externally edited exported files should be imported individually rather than edited inside a recovery ZIP.
 
@@ -92,4 +93,4 @@ Repeat the three browser suites with `BROWSER=webkit`, and run `Rscript -e 'devt
 
 ## Limits
 
-Browser storage is not an off-device backup, and a browser does not confirm that a downloaded ZIP was kept. Closing a tab abruptly within the 300 ms save delay can lose that last change. Open editors use memory; close unused tabs. Undo is per visit. PowerPoint text is an editable approximation whose metrics depend on the fonts installed on the computer that opens it (choose Arial for portability); PDF uses rendered pages. Quarto/R execution, folder mirroring and richer Markdown are on the [roadmap](roadmap.md).
+Browser storage is not an off-device backup, and a browser does not confirm that a downloaded ZIP was kept. Closing a tab abruptly within the 300 ms save delay can lose that last change. Open editors use memory; close unused tabs. Undo is per visit. PowerPoint text is an editable approximation whose metrics depend on the fonts installed on the computer that opens it (choose Arial for portability); PDF uses rendered pages. Folder mirroring needs Chrome or Edge and pauses after a restart until permission is granted again; ZIP backup works everywhere. Equations and Quarto/R execution are on the [roadmap](roadmap.md).

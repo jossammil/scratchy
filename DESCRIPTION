@@ -19,7 +19,8 @@ Description: Build, read and write 'Excalidraw' scenes from R, turn 'ggplot2'
     'Excalidraw' uses. Includes the 'Excalidraw' editor as an 'htmlwidget'.
     Not affiliated with or endorsed by Excalidraw.
 License: MIT + file LICENSE
-URL: https://jossammil.github.io/scratchy/, https://github.com/jossammil/scratchy
+URL: https://jossammil.github.io/scratchy/, https://jossammil.github.io/scratchy/r/,
+    https://github.com/jossammil/scratchy
 BugReports: https://github.com/jossammil/scratchy/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
