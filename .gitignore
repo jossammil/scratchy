@@ -19,3 +19,4 @@ dev/*.log
 site-dist/
 srcjs/test-e2e/shots/
 .claude/settings.local.json
+CLAUDE.local.md

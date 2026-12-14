@@ -46,9 +46,11 @@ srcjs/                  the browser code (not in the R build)
   src/extras/           sidebar.jsx, restyle.js (+ presets.json, BUILT from R), animate.js,
                         obsidian.js, assets.js (stickers, Open Peeps)
   src/bridges/          htmlwidget.js (Shiny proxy), headless.js (chromote helpers)
+  src/workspace/        the website's boards, projects and slides (section 5; site only)
   src/peeps.js          DiceBear bundle for R's V8
   test/                 node:test unit tests; fixtures/ written by R (make-fixtures.R)
-  test-e2e/e2e.mjs      Playwright tests of the website
+  test-e2e/e2e.mjs      Playwright tests of the website; workspace/ and projects/ hold
+                        the workspace and project suites
   tools/build-site.mjs  builds site-dist/
 site/                   the website's own files (page template, app.js, sw.template.js, icons)
 data-raw/               scripts that fetch assets and write generated data (extras-json.R)
@@ -125,9 +127,20 @@ the core at install and the rest in the background.
 The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
 `site-dist/workspace/` and never added to the R widget or denr:
 
-- `index.js`: tabs, the All boards collection, history, trash and backups.
-  Each visited open tab keeps its own editor (and Undo); restored tabs mount
-  lazily and closed ones are released.
+- `index.js`: tabs, the All boards collection, history, trash, backups and
+  side-by-side split view (two boards, keyboard commands and exports act on
+  the focused pane). Each visited open tab keeps its own editor (and Undo);
+  restored tabs mount lazily and closed ones are released. Selected boards
+  in All boards can be assembled into a new slide deck.
+- `dom.js`: the `el` and `html` helpers and the themed modals that replace
+  `prompt()`.
+- `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides
+  and workspace actions.
+- `mirror.js`: optional folder mirroring with the File System Access API
+  (Chrome and Edge). The directory handle is kept in IndexedDB; after a
+  restart mirroring is paused until permission is granted again. It writes
+  `projects/<title>--<id>/` (`project.md`, `canvases/`, `assets/`) and
+  `boards/`, and never blocks saves or ZIP backups.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project
@@ -137,14 +150,23 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   that is fully validated before anything is imported.
 - `projects/`: the explorer, master Markdown (`markdown.js`; hidden
   `scratchy:node`/`scratchy:block` comments give headings and blocks stable
-  IDs) and project rules (`manager.js`). Source edits wait for an explicit
+  IDs; also Mermaid fences, pipe tables and callouts) and project rules
+  (`manager.js`). The source editor has a Clean view that hides the ID
+  comments and a split live slide preview. Source edits wait for an explicit
   Apply; canvas text flows back once native text editing finishes. A drawing
   change that leaves the master alone writes only that canvas; source and
   outline changes commit the whole project. Keep the revision checks, the
   node/block IDs and Excalidraw's `versionNonce` values when changing this.
-- `presentations/`: slide frames (`layout.js`), the slideshow, and PowerPoint
-  and PDF export. The exporters are dynamic chunks, cached in the service
-  worker's background pass.
+- `presentations/`: slide frames (`layout.js`), the slideshow
+  (`presenter.js`), the explorer's Slides filmstrip with drag reordering
+  (`filmstrip.js`), PowerPoint and PDF export (`export.js`) and Quarto
+  export (`quarto.js`: a ZIP with `slides.qmd` in the `excalidraw-revealjs`
+  format, slide SVGs and the canvases). The exporters are dynamic chunks,
+  cached in the service worker's background pass.
+
+Portable project ZIPs and mirrored project folders are read in R by
+`read_scratchy_project()` (`R/project.R`), which `exc_pptx()` and
+`use_excalidraw_slides(project =)` accept.
 
 [The project workflow and storage contract](dev/multi-board/projects-and-slides.md)
 has the details; `dev/multi-board/roadmap.md` the next steps.

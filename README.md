@@ -143,6 +143,11 @@ drew by hand stays.
 use_excalidraw_slides("talk")    # a Quarto deck using format: excalidraw-revealjs
 # quarto render talk/slides.qmd, then exc_slides_pdf("talk/slides.html")
 exc_pptx(list(p, s), "talk.pptx", titles = c("What people drive", "SUVs win"))
+
+# a project exported from the website (portable ZIP or mirrored folder)
+proj <- read_scratchy_project("my-project.zip")
+exc_pptx(proj, "project.pptx")
+use_excalidraw_slides("talk2", project = proj)
 ```
 
 The Quarto format brings Excalifont, Excalidraw colours, paper backgrounds,
@@ -163,9 +168,13 @@ The same editor runs without R:
   pins and thumbnails keep drawings together; **All boards** (Cmd/Ctrl+P)
   searches titles and text inside drawings. Version history, a 30-day trash and
   workspace ZIP backups help recover work. The project explorer turns one
-  Markdown document into nested canvases, edited from either side, and presents
-  them as a slideshow or exports them to PowerPoint (with editable text), PDF or
-  a portable ZIP ([how projects work](https://github.com/jossammil/scratchy/blob/main/dev/multi-board/projects-and-slides.md)).
+  Markdown document into nested canvases, edited from either side (with
+  Mermaid, tables and callouts), shows them as a reorderable slide filmstrip,
+  and presents them as a slideshow or exports them to PowerPoint (with editable
+  text), PDF, Quarto or a portable ZIP that R reads with
+  `read_scratchy_project()`. A command palette (Cmd/Ctrl+K), side-by-side
+  boards and, in Chrome and Edge, mirroring to a local folder round it out
+  ([how projects work](https://github.com/jossammil/scratchy/blob/main/dev/multi-board/projects-and-slides.md)).
   Drawings stay in your browser and work offline.
 - **[denr](https://github.com/jossammil/denr)**, the R workspace that runs in the
   browser, has it as its **Sketch** panel: open and save `.excalidraw` files in
