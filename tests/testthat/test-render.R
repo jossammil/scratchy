@@ -86,6 +86,9 @@ test_that("presets restyle elements and remember the paper", {
 
 test_that("rendered scenes match snapshots", {
   skip_if_not_installed("vdiffr")
+  # Outlined text comes from systemfonts::glyph_outline(), whose curves changed
+  # in 1.3.6; the snapshots were made with it.
+  skip_if_not_installed("systemfonts", "1.3.6")
   s <- sample_scene()
   vdiffr::expect_doppelganger("sample scene", function() plot(s, text = "outline"))
   vdiffr::expect_doppelganger("blueprint preset", function() {
