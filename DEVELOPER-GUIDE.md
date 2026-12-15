@@ -276,6 +276,12 @@ use the scratchy package itself, installed from R-universe.
 When any of these change, run denr's `npm run sync-scratchy`, its unit
 tests and its `sketch-*` e2e checks.
 
+denr picks up a new bundle by itself: its `update-scratchy` workflow checks
+this repository daily, and `.github/workflows/notify-apps.yaml` here asks it
+to run as soon as `js` passes on `main` (once an `APPS_DISPATCH_TOKEN`
+secret is set). It syncs, runs the Sketch checks in Chromium and WebKit, and
+publishes only if they pass.
+
 ## 12. Debugging
 
 | Symptom | Likely cause | Fix |
