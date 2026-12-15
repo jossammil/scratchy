@@ -50,7 +50,7 @@
     {
       "name": "denr",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd ../../makeit/pocket-r && POCKET_R_PORT=4191 node scripts/serve.mjs"],
+      "runtimeArgs": ["-c", "cd ../denr && POCKET_R_PORT=4191 node scripts/serve.mjs"],
       "port": 4191
     },
     {

@@ -254,8 +254,9 @@ from what is committed, so always commit the rebuilt files.
 
 ## 11. Working with denr
 
-denr (`~/makeit/pocket-r`, the R workspace in the browser) vendors the
-editor bundle the way it vendors Plank: its `scripts/sync-scratchy.mjs`
+denr (the R workspace in the browser, checked out beside this repository
+at `../denr`) vendors the editor bundle the way it vendors Plank: its
+`scripts/sync-scratchy.mjs`
 copies `inst/htmlwidgets/lib/excalidraw-widget/`, `inst/stickers/`,
 `inst/COPYRIGHTS` and `LICENSE` and records this repository's commit. Its
 Sketch panel loads the bundle with `import()` and calls
