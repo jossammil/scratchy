@@ -788,9 +788,25 @@ export class ProjectUI {
       n = this.node();
     this.bar.replaceChildren();
     if (!p) return;
-    this.bar.append(
-      el("span", `${p.title}${n && !this.documentId ? ` / ${n.title}` : ""}`, "project-breadcrumb"),
-    );
+    const links = this.w.links;
+    this.bar.append(links.breadcrumb(p.title));
+    if (!this.documentId && this.w.active) {
+      if (links.canGoBack())
+        this.bar.append(
+          Object.assign(btn("← Back", () => this.w.run(() => links.back())), {
+            title: "Back along the followed links (Alt+←)",
+          }),
+        );
+      if (links.selected())
+        this.bar.append(
+          Object.assign(btn("Link to board…", () => this.w.run(() => links.linkSelection())), {
+            title: "Link the selected shape to another board",
+          }),
+          Object.assign(btn("＋ Detail board", () => this.w.run(() => links.createDetail())), {
+            title: "Make a board for the selected shape and link to it",
+          }),
+        );
+    }
     if (!p.managed) {
       this.bar.append(
         btn("Link to Markdown…", () =>

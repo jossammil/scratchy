@@ -441,3 +441,21 @@ test("local R addresses need 127.0.0.1 and a token, and calls carry it", async (
   const refused = new LocalRRuntime({ url: "http://127.0.0.1:1", token: "x" }, async () => ({ ok: false, status: 401 }));
   await assert.rejects(refused.run("1"), /refused the token/);
 });
+test("board links on generated text survive re-layout; Markdown board links apply", () => {
+  const p = parseMaster("# Title\n\nBody", { assignIds: true }),
+    n = p.nodes[0];
+  const scene = projectScene("project", n);
+  const body = scene.elements.find((e) => binding(e)?.kind === "paragraph");
+  body.link = "scratchy://board/detail-1";
+  const again = projectScene("project", parseMaster(p.source).nodes[0], scene);
+  assert.equal(again.elements.find((e) => e.id === body.id).link, "scratchy://board/detail-1");
+  body.link = "https://stale.example";
+  const cleared = projectScene("project", parseMaster(p.source).nodes[0], scene);
+  assert.equal(cleared.elements.find((e) => e.id === body.id).link, null);
+  const linked = parseMaster("# Title\n\nSee [the details](scratchy://board/abc-2)", { assignIds: true }).nodes[0];
+  const fromMarkdown = projectScene("project", linked);
+  assert.equal(
+    fromMarkdown.elements.find((e) => binding(e)?.kind === "paragraph").link,
+    "scratchy://board/abc-2",
+  );
+});

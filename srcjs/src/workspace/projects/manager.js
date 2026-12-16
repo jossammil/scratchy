@@ -1,6 +1,7 @@
 // Project changes, one queue per project: applying the master Markdown,
 // syncing canvas text back into it, outline edits, history and trash.
 import { uid, emptyScene, contentKey } from "../model.js";
+import { remapSceneLinks, remapParent } from "../links.js";
 import {
   parseMaster,
   newMaster,
@@ -25,6 +26,14 @@ import {
 } from "../presentations/layout.js";
 
 const tick = () => new Promise(requestAnimationFrame);
+// Copies of several boards link to each other, not back to the originals.
+const relink = (copies, boardMap) => {
+  for (const c of copies) {
+    c.scene = remapSceneLinks(c.scene, boardMap);
+    if (c.board.parentLink) c.board.parentLink = remapParent(c.board.parentLink, boardMap);
+  }
+  return copies;
+};
 export class ProjectManager {
   constructor(workspace) {
     this.w = workspace;
@@ -159,6 +168,7 @@ export class ProjectManager {
       for (const e of cloned.elements) if (binding(e)) binding(e).projectId = id;
       return { board: copy, scene: cloned };
     });
+    relink(copies, byId);
     const next = {
       ...project,
       id,
@@ -559,6 +569,7 @@ export class ProjectManager {
       };
     });
     const map = new Map(scenes.map((s, i) => [s.board.id, copies[i].board.id]));
+    relink(copies, map);
     const result = await this.w.store.commitProject(
       {
         ...p,
@@ -592,7 +603,8 @@ export class ProjectManager {
           return false;
         })(),
     );
-    const overrides = new Map();
+    const overrides = new Map(),
+      boardMap = new Map();
     for (let i = 0; i < fresh.length; i++) {
       const original = p.nodes.find((n) => n.id === range[i].id),
         data = await this.w.store.board(original.boardId),
@@ -604,11 +616,12 @@ export class ProjectManager {
         const m = binding(e);
         if (m && m.blockId !== "title" && ids.has(m.blockId)) m.blockId = ids.get(m.blockId);
       }
-      overrides.set(fresh[i].id, {
-        board: { ...data.board, id: uid(), title: fresh[i].title },
-        scene: copy,
-      });
+      const board = { ...data.board, id: uid(), title: fresh[i].title };
+      boardMap.set(original.boardId, board.id);
+      overrides.set(fresh[i].id, { board, scene: copy });
     }
+    // A duplicated section's canvases link among themselves.
+    relink([...overrides.values()], boardMap);
     return this.apply(id, source, { overrides });
   }
 }

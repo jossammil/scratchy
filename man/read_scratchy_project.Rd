@@ -11,9 +11,14 @@ read_scratchy_project(path)
 containing \code{project.md} and \verb{canvases/}.}
 }
 \value{
-An object of class \code{scratchy_project} with \code{title}, \code{markdown} and
-\code{slides} (a list of slides, each with \code{id}, \code{title}, \code{level}, \code{include}
-and \code{scene}).
+An object of class \code{scratchy_project} with \code{title}, \code{markdown},
+\code{slides} (a list of slides, each with \code{id}, \code{title}, \code{level}, \code{include},
+\code{board_id} and \code{scene}) and \code{links}: a data frame with one row per shape
+that links to another board (\code{from} slide, \code{element}, target \code{board}, the
+target slide \code{to} when it is in this project, and \code{target_element}).
+Board links look like \verb{scratchy://board/<board id>} and are made in the
+workspace with "Link to board" or "Detail board". \code{board_id} is \code{NA} for a
+project folder without a manifest.
 }
 \description{
 Reads a multi-board project exported from the scratchy browser workspace as

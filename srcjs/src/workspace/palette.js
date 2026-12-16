@@ -38,15 +38,57 @@ export class CommandPalette {
     this.dialog.onclick = (e) => {
       if (e.target === this.dialog) this.dialog.close();
     };
+    this.dialog.addEventListener("close", () => this.endPick(null));
   }
   open() {
+    this.endPick(null);
+    this.show("Jump to a board, slide, or run a command…");
+  }
+  show(placeholder) {
     this.input.value = "";
+    this.input.placeholder = placeholder;
     this.selected = 0;
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
     this.input.focus();
   }
+  /** Lets the user choose a board. Resolves to its ID, or null if they cancel. */
+  pickBoard({ placeholder = "Choose a board…", exclude = [] } = {}) {
+    this.endPick(null);
+    return new Promise((resolve) => {
+      this.picking = { resolve, exclude: new Set(exclude) };
+      this.show(placeholder);
+    });
+  }
+  endPick(value) {
+    const pick = this.picking;
+    this.picking = null;
+    pick?.resolve(value);
+  }
+  boardEntries(exclude = new Set()) {
+    const w = this.w,
+      projectMap = new Map(w.projects.items.map((proj) => [proj.id, proj])),
+      list = [];
+    for (const b of [...w.boards.values()]
+      .filter((b) => !b.deletedAt && !exclude.has(b.id))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)) {
+      const proj = projectMap.get(b.projectId);
+      const sub = proj?.managed
+        ? proj.title
+        : w.folderPath(b.folderId) || proj?.title || "My sketches";
+      list.push({
+        kind: proj?.managed ? "Slide" : "Board",
+        title: b.title,
+        subtitle: sub,
+        search: `${b.title} ${sub} ${(b.labels || []).map((l) => l.text).join(" ")}`,
+        boardId: b.id,
+        run: () => w.switchTo(b.id),
+      });
+    }
+    return list;
+  }
   entries() {
+    if (this.picking) return this.boardEntries(this.picking.exclude);
     const w = this.w;
     const p = w.projects.current();
     const n = w.projects.node();
@@ -165,22 +207,8 @@ export class CommandPalette {
         run: () => (w.mirror.active ? w.mirror.syncNow() : w.mirror.connect()),
       });
     }
-    const projectMap = new Map(w.projects.items.map((proj) => [proj.id, proj]));
-    for (const b of [...w.boards.values()]
-      .filter((b) => !b.deletedAt)
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)) {
-      const proj = projectMap.get(b.projectId);
-      const sub = proj?.managed
-        ? proj.title
-        : w.folderPath(b.folderId) || proj?.title || "My sketches";
-      list.push({
-        kind: proj?.managed ? "Slide" : "Board",
-        title: b.title,
-        subtitle: sub,
-        search: `${b.title} ${sub} ${(b.labels || []).map((l) => l.text).join(" ")}`,
-        run: () => w.switchTo(b.id),
-      });
-    }
+    list.push(...w.links.commands());
+    list.push(...this.boardEntries());
     return list;
   }
   render() {
@@ -195,7 +223,9 @@ export class CommandPalette {
     this.selected = Math.min(this.selected, Math.max(0, this.items.length - 1));
     this.list.replaceChildren();
     if (!this.items.length) {
-      this.list.append(el("p", "No matching boards or commands.", "ws-palette-empty"));
+      this.list.append(
+        el("p", this.picking ? "No matching boards." : "No matching boards or commands.", "ws-palette-empty"),
+      );
       return;
     }
     this.items.forEach((item, i) => {
@@ -228,6 +258,11 @@ export class CommandPalette {
   runSelected() {
     const item = this.items[this.selected];
     if (!item) return;
+    if (this.picking) {
+      this.endPick(item.boardId);
+      this.dialog.close();
+      return;
+    }
     this.dialog.close();
     this.w.run(() => item.run());
   }
