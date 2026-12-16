@@ -48,10 +48,13 @@ Imports:
 Suggests:
     bslib,
     chromote,
+    curl,
+    evaluate,
     gifski,
     httpuv,
     jpeg,
     knitr,
+    later,
     magick,
     miniUI,
     officer,

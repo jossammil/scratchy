@@ -811,6 +811,14 @@ export class ProjectUI {
         }),
       ),
       btn("Source", () => this.w.run(() => this.showMaster(p.id))),
+      ...(n && !this.documentId && this.w.runner?.activeHasChunks()
+        ? [
+            Object.assign(
+              btn("▶ Run R", () => this.w.run(() => this.w.runner.run())),
+              { title: `Run this canvas's R chunks in ${this.w.runner.local?.label || "R in this browser (webR)"}` },
+            ),
+          ]
+        : []),
       btn("Present", () => this.w.run(() => this.export(p.id, "present"))),
       ...(n && !this.documentId
         ? [btn("From here", () => this.w.run(() => this.export(p.id, "present", null, false, n.id)))]

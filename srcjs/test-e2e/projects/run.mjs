@@ -881,6 +881,61 @@ try {
       "no equation image in PowerPoint",
     );
   });
+  await check("R chunks run on request, keep the source clean, go stale on edit and export live", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace;
+      // A stand-in runtime: the real ones are webR (a 30 MB download) and the user's R.
+      const ran = [];
+      w.runner.local = {
+        label: "test R",
+        started: true,
+        start: async () => {},
+        run: async (code) => {
+          ran.push(code);
+          return code.includes("stop")
+            ? { text: "", error: "boom", images: [] }
+            : { text: "[1] 5.5", error: null, images: [{ dataURL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", width: 960, height: 600 }] };
+        },
+      };
+      const { project } = await w.projects.manager.create(
+        "Code",
+        "---\ntitle: Code\n---\n# Analysis\n\n```{r}\nmean(1:10)\n```\n\n```{r}\nstop('x')\n```\n\nEnd.\n",
+      );
+      await w.switchTo(project.nodes[0].boardId);
+      const before = (await w.store.project(project.id)).source;
+      const output = () =>
+        w.active.ctrl.api
+          .getSceneElements()
+          .filter((e) => !e.isDeleted && e.customData?.scratchy?.markdown?.role === "output");
+      const untouched = output().length;
+      const bar = [...document.querySelectorAll("button")].some((b) => b.textContent === "▶ Run R");
+      await w.runner.run();
+      const after = (await w.store.project(project.id)).source;
+      const made = output().map((e) => [e.type, e.text ?? null, e.strokeColor]);
+      await w.projects.manager.apply(project.id, after.replace("mean(1:10)", "mean(1:20)"));
+      await new Promise((r) => setTimeout(r, 300));
+      const stale = output().map((e) => [e.customData.scratchy.markdown.blockId, e.opacity]);
+      return { id: project.id, ran, bar, untouched, same: before === after, made, stale };
+    });
+    expect(r.bar, "no Run R button on a canvas with chunks");
+    expect(r.untouched === 0, "chunks ran before Run");
+    expect(r.ran.length === 2, JSON.stringify(r.ran));
+    expect(r.same, "running chunks changed the Markdown source");
+    expect(
+      JSON.stringify(r.made) ===
+        JSON.stringify([["text", "[1] 5.5", "#495057"], ["image", null, "#1e1e1e"], ["text", "Error: boom", "#c92a2a"]]),
+      JSON.stringify(r.made),
+    );
+    const opacities = r.stale.map(([, o]) => o);
+    expect(opacities.filter((o) => o === 40).length === 2 && opacities.includes(100), JSON.stringify(r.stale));
+    const wait = page.waitForEvent("download");
+    await page.evaluate((id) => window.scratchy.workspace.projects.export(id, "quarto"), r.id);
+    const qmd = strFromU8(unzipSync(await readFile(await (await wait).path()))["slides.qmd"]);
+    expect(/## Analysis: R[\s\S]*```\{r\}\nmean\(1:20\)\n```/.test(qmd), qmd);
+    await page.evaluate(() => {
+      window.scratchy.workspace.runner.local = null;
+    });
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

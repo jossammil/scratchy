@@ -78,6 +78,7 @@ reference:
   - title: Editor, Shiny and the app
     contents:
       - excalidraw
+      - scratchy_connect
       - excalidrawOutput
       - excalidraw_proxy
       - exc_edit

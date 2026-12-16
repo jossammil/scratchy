@@ -260,6 +260,10 @@ export function parseMaster(source, { assignIds = false } = {}) {
           ? ast.children[0]
           : null;
       const mermaid = ast.type === "code" && ast.lang?.toLowerCase() === "mermaid";
+      // A Quarto chunk, ```{r} or ```{r label, echo=FALSE}: runnable on request.
+      // Plain ```r stays inert code.
+      const info = ast.type === "code" ? `${ast.lang || ""}${ast.meta ? ` ${ast.meta}` : ""}`.trim() : "";
+      const chunk = /^\{r(?:[\s,][^}]*)?\}$/i.test(info) ? { lang: "r", info } : null;
       const lone = mathParagraph && ast.children.length === 1 ? ast.children[0] : null;
       const equation =
         ast.type === "math"
@@ -285,7 +289,9 @@ export function parseMaster(source, { assignIds = false } = {}) {
           ? "image"
           : equation
             ? "math"
-            : mermaid
+            : chunk
+              ? "chunk"
+              : mermaid
             ? "mermaid"
             : table
               ? "table"
@@ -300,6 +306,7 @@ export function parseMaster(source, { assignIds = false } = {}) {
               ? display(ast)
               : entry.markdown,
         math: equation || undefined,
+        chunk: chunk || undefined,
         url: image?.url,
         table: table || undefined,
         links: [...new Set(links(ast))],
@@ -394,7 +401,7 @@ export function setBlockText(source, nodeId, blockId, text) {
     block = node?.blocks.find((b) => b.id === blockId);
   if (!block) return appendText(source, nodeId, text, blockId);
   let ast = structuredClone(block.ast);
-  if (block.kind === "code" || block.kind === "mermaid") ast.value = text;
+  if (block.kind === "code" || block.kind === "mermaid" || block.kind === "chunk") ast.value = text;
   else if (block.kind === "blockquote") {
     ast.children = text.split(/\n{2,}/).map((para, i) =>
       editInline(

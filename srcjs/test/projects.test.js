@@ -20,7 +20,10 @@ import {
   cloneScene,
   adoptText,
   mathHash,
+  chunkHash,
+  chunkOutputScene,
 } from "../src/workspace/presentations/layout.js";
+import { parseLocalAddress, LocalRRuntime } from "../src/workspace/runtime/local.js";
 import { mathToSvg, mathToScene, svgDataURL } from "../src/core/math.js";
 import { toHex6, planSlideLayers } from "../src/workspace/presentations/export.js";
 import { buildQuartoSource } from "../src/workspace/presentations/quarto.js";
@@ -355,4 +358,86 @@ test("equations typeset to self-contained SVG and land on slides, reused until t
   const broken = parseMaster("# Slide\n\n$$\n\\frac{\n$$\n", { assignIds: true }).nodes[0];
   const failed = projectScene("p1", broken, emptyScene(), { mathImages: { [broken.blocks[0].id]: { error: "TeX error: Missing close brace" } } });
   assert.ok(failed.elements.some((e) => e.type === "text" && e.text.startsWith("[Equation error: TeX error")));
+});
+
+test("R chunks: {r} fences are runnable, plain r fences stay code, and edits keep options", () => {
+  const p = parseMaster("# T\n\n```{r}\nmean(1:10)\n```\n\n```{r fig, echo=FALSE}\nplot(1)\n```\n\n```r\ninert()\n```\n", { assignIds: true });
+  const [a, b, c] = p.nodes[0].blocks;
+  assert.deepEqual([a.kind, b.kind, c.kind], ["chunk", "chunk", "code"]);
+  assert.equal(b.chunk.info, "{r fig, echo=FALSE}");
+  const edited = setBlockText(p.source, p.nodes[0].id, b.id, "plot(2)");
+  assert.match(edited, /```\{r fig, echo=FALSE\}\nplot\(2\)\n```/);
+});
+
+test("chunk output sits under its code, survives source edits, and greys out when the code changes", () => {
+  const parsed = parseMaster("# T\n\n```{r}\nmean(1:10)\n```\n\nAfter.\n", { assignIds: true });
+  const node = parsed.nodes[0],
+    block = node.blocks[0];
+  const first = projectScene("p", node, emptyScene());
+  const code = first.elements.find((e) => binding(e)?.blockId === block.id);
+  assert.equal(code.fontFamily, 3);
+  const out = chunkOutputScene("p", node.id, block.id, block.text, {
+    text: "[1] 5.5",
+    images: [{ dataURL: "data:image/png;base64,AAAA", width: 960, height: 600 }],
+  }, { x: code.x, y: code.y + code.height + 12, frameId: code.frameId });
+  assert.deepEqual(out.elements.map((e) => e.type), ["text", "image"]);
+  assert.equal(out.elements[1].height, 300);
+  assert.ok(out.elements.every((e) => binding(e).role === "output" && binding(e).codeHash === chunkHash(block.text)));
+  assert.equal(Object.values(out.files)[0].mimeType, "image/png");
+  const withOut = { ...first, elements: [...first.elements, ...out.elements], files: { ...first.files, ...out.files } };
+  // Same code: output kept as it is.
+  const same = projectScene("p", node, withOut);
+  const kept = same.elements.filter((e) => binding(e)?.role === "output");
+  assert.equal(kept.length, 2);
+  assert.ok(kept.every((e) => e.opacity === 100));
+  // Changed code: output kept but stale, and moved down if the code grew into it.
+  const longer = parseMaster(parsed.source.replace("mean(1:10)", "x <- 1:10\ny <- x^2\nz <- y + 1\nmean(z)")).nodes[0];
+  const after = projectScene("p", longer, withOut);
+  const stale = after.elements.filter((e) => binding(e)?.role === "output");
+  const grown = after.elements.find((e) => binding(e)?.blockId === block.id && binding(e)?.role !== "output");
+  assert.ok(stale.every((e) => e.opacity === 40 && binding(e).stale));
+  assert.ok(Math.min(...stale.map((e) => e.y)) >= grown.y + grown.height);
+  // Reflow puts the text after a chunk below the chunk's output.
+  const reflowed = projectScene("p", longer, withOut, { reflow: true });
+  const paragraph = reflowed.elements.find((e) => e.originalText === "After.");
+  const outs = reflowed.elements.filter((e) => binding(e)?.role === "output");
+  assert.ok(paragraph.y >= Math.max(...outs.map((e) => e.y + e.height)));
+  // Chunk removed from the source: its output goes too.
+  const gone = parseMaster(parsed.source.replace(/<!-- scratchy:block [^>]+ -->\n```\{r\}\nmean\(1:10\)\n```\n/, "")).nodes[0];
+  assert.equal(projectScene("p", gone, withOut).elements.filter((e) => binding(e)?.role === "output").length, 0);
+  // Errors are printed in red.
+  const err = chunkOutputScene("p", node.id, block.id, "stop('x')", { text: "", error: "x", images: [] });
+  assert.equal(err.elements[0].text, "Error: x");
+  assert.equal(err.elements[0].strokeColor, "#c92a2a");
+});
+
+test("Quarto export keeps R chunks live on a slide after their canvas", () => {
+  const source = "# Intro\n\nHello.\n\n# Analysis\n\n```{r fig, echo=FALSE}\nplot(1)\n```\n";
+  const p = parseMaster(source, { assignIds: true });
+  const qmd = buildQuartoSource(
+    { title: "T", slides: p.nodes.map((n) => ({ node: n })) },
+    ["slides/01.svg", "slides/02.svg"],
+    p.source,
+  );
+  assert.match(qmd, /## Analysis: R \{\.scrollable\}\n\n```\{r fig, echo=FALSE\}\nplot\(1\)\n```/);
+  assert.doesNotMatch(qmd, /## Intro: R/);
+});
+
+test("local R addresses need 127.0.0.1 and a token, and calls carry it", async () => {
+  assert.deepEqual(parseLocalAddress("http://127.0.0.1:7777/#token=abc"), { url: "http://127.0.0.1:7777", token: "abc" });
+  assert.deepEqual(
+    parseLocalAddress("https://jossammil.github.io/scratchy/#r=http%3A%2F%2F127.0.0.1%3A7777&token=abc"),
+    { url: "http://127.0.0.1:7777", token: "abc" },
+  );
+  assert.equal(parseLocalAddress("http://example.com:7777/#token=abc"), null);
+  assert.equal(parseLocalAddress("http://127.0.0.1:7777/"), null);
+  const calls = [];
+  const rt = new LocalRRuntime({ url: "http://127.0.0.1:7777", token: "abc" }, async (url, init) => {
+    calls.push([url, init.headers.Authorization, JSON.parse(init.body)]);
+    return { ok: true, status: 200, json: async () => ({ text: "[1] 2", error: null, images: [] }) };
+  });
+  assert.deepEqual(await rt.run("1 + 1"), { text: "[1] 2", error: null, images: [] });
+  assert.deepEqual(calls[0], ["http://127.0.0.1:7777/eval", "Bearer abc", { code: "1 + 1" }]);
+  const refused = new LocalRRuntime({ url: "http://127.0.0.1:1", token: "x" }, async () => ({ ok: false, status: 401 }));
+  await assert.rejects(refused.run("1"), /refused the token/);
 });

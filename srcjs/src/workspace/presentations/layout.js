@@ -54,6 +54,85 @@ const shortHash = (value) => {
   }
   return (h >>> 0).toString(36);
 };
+export const chunkHash = (code) => shortHash(String(code || "").trim());
+/**
+ * Elements showing a chunk's result under its code: printed text (errors in
+ * red) and plots as PNG images, grouped, tagged role "output" with the hash
+ * of the code that made them so an edit marks them stale.
+ * result: { text, error, images: [{ dataURL, width, height }] }.
+ */
+export function chunkOutputScene(projectId, nodeId, blockId, code, result, { x = 64, y = 0, frameId = null, width = 1152 } = {}) {
+  const meta = (part) => ({
+    projectId,
+    nodeId,
+    blockId,
+    kind: "chunk-output",
+    role: "output",
+    codeHash: chunkHash(code),
+    part,
+  });
+  const groupIds = [`out_${nodeId}_${blockId}`];
+  const elements = [],
+    files = {};
+  let top = y;
+  const printed = [result.text?.replace(/\s+$/, ""), result.error ? `Error: ${result.error}` : ""]
+    .filter(Boolean)
+    .join("\n");
+  if (printed) {
+    const lines = printed.split("\n");
+    const shown = lines.length > 40 ? [...lines.slice(0, 40), `… ${lines.length - 40} more lines`] : lines;
+    const value = shown.join("\n");
+    const t = tagged(
+      element("text", `out_${nodeId}_${blockId}_text`, {
+        x,
+        y: top,
+        width,
+        height: dimensions(value, 18, width),
+        text: value,
+        originalText: value,
+        fontSize: 18,
+        fontFamily: 3,
+        textAlign: "left",
+        verticalAlign: "top",
+        containerId: null,
+        autoResize: false,
+        lineHeight: 1.25,
+        strokeColor: result.error && !result.text ? "#c92a2a" : "#495057",
+        frameId,
+        groupIds,
+        versionNonce: nonce(),
+      }),
+      meta("text"),
+    );
+    elements.push(t);
+    top += t.height + 12;
+  }
+  (result.images || []).forEach((img, i) => {
+    const fileId = `out_${chunkHash(img.dataURL.slice(-256) + img.dataURL.length)}_${i}`;
+    files[fileId] = { id: fileId, mimeType: "image/png", dataURL: img.dataURL, created: Date.now() };
+    const w = Math.min(width, 480),
+      h = Math.round((w * (img.height || 600)) / (img.width || 960));
+    elements.push(
+      tagged(
+        element("image", `out_${nodeId}_${blockId}_img${i}`, {
+          x,
+          y: top,
+          width: w,
+          height: h,
+          fileId,
+          scale: [1, 1],
+          status: "saved",
+          frameId,
+          groupIds,
+          versionNonce: nonce(),
+        }),
+        meta(`image${i}`),
+      ),
+    );
+    top += h + 12;
+  });
+  return { elements, files };
+}
 export const mathHash = (math) => shortHash(`${math?.display ? "D" : "I"}:${math?.tex || ""}`);
 export function projectScene(
   projectId,
@@ -77,9 +156,14 @@ export function projectScene(
       : element("frame", frameId, { ...SLIDE, name: node.title, locked: true });
   const live = old.filter((e) => !e.isDeleted);
   const generatedAll = new Map();
+  // Chunk output is made by running code, not by the source: kept apart.
+  const outputs = new Map();
   for (const e of live) {
     const b = binding(e);
-    if (b?.nodeId === node.id) {
+    if (b?.nodeId === node.id && b.role === "output") {
+      if (!outputs.has(b.blockId)) outputs.set(b.blockId, []);
+      outputs.get(b.blockId).push(e);
+    } else if (b?.nodeId === node.id) {
       if (!generatedAll.has(b.blockId)) generatedAll.set(b.blockId, []);
       generatedAll.get(b.blockId).push(e);
     }
@@ -111,7 +195,7 @@ export function projectScene(
         y: top,
         width: 1152,
         fontSize: size,
-        fontFamily: kind === "code" ? 3 : 5,
+        fontFamily: kind === "code" || kind === "chunk" ? 3 : 5,
         textAlign: "left",
         verticalAlign: "top",
         containerId: null,
@@ -229,6 +313,38 @@ export function projectScene(
         const msg = rendered?.error ? `[Equation error: ${rendered.error}]\n${block.text}` : block.text;
         const e = text(block.id, msg, "code", y, 24);
         y = Math.max(y, e.y + e.height + 24);
+      }
+    } else if (block.kind === "chunk") {
+      const e = text(block.id, block.text, "chunk", y, 22);
+      y = Math.max(y, e.y + e.height + 24);
+      const out = outputs.get(block.id) || [];
+      if (out.length) {
+        const hash = chunkHash(block.text);
+        const top = Math.min(...out.map((o) => o.y));
+        const bottom = Math.max(...out.map((o) => o.y + o.height));
+        const want = e.y + e.height + 12;
+        // Follow the code down when it grows into the output, or on reflow.
+        const dy = reflow || top < want ? want - top : 0;
+        for (const o of out) {
+          const stale = binding(o).codeHash !== hash;
+          const opacity = stale ? 40 : 100;
+          const changed = dy || o.opacity !== opacity;
+          elements.push(
+            changed
+              ? {
+                  ...o,
+                  y: o.y + dy,
+                  ...(reflow ? { frameId } : {}),
+                  opacity,
+                  customData: { ...o.customData, scratchy: { ...o.customData.scratchy, markdown: { ...binding(o), stale } } },
+                  version: (o.version || 1) + 1,
+                  versionNonce: nonce(),
+                  updated: Date.now(),
+                }
+              : o,
+          );
+        }
+        y = Math.max(y, bottom + dy + 24);
       }
     } else if (block.kind === "blockquote") {
       const priorGroup = generatedAll.get(block.id) || [];

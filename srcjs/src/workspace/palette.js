@@ -104,6 +104,30 @@ export class CommandPalette {
           run: () => w.projects.export(p.id, "present"),
         },
       );
+      if (n)
+        list.push({
+          kind: "Code",
+          title: "Run R chunks on this canvas",
+          subtitle: `In ${w.runner.local ? w.runner.local.label : "R in this browser (webR)"}`,
+          search: "run r chunks code quarto webr execute",
+          run: () => w.runner.run(),
+        });
+      list.push(
+        w.runner.local
+          ? {
+              kind: "Code",
+              title: "Disconnect from R on this computer",
+              subtitle: "Run chunks in the browser (webR) instead",
+              run: () => w.runner.disconnect(),
+            }
+          : {
+              kind: "Code",
+              title: "Connect to R on this computer…",
+              subtitle: "Paste the address from scratchy::scratchy_connect()",
+              search: "connect local r session rstudio",
+              run: () => w.runner.connect(),
+            },
+      );
       if (n) {
         list.push({
           kind: "Project",
