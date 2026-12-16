@@ -183,11 +183,14 @@ standalone host.
 
 ## 6. Libraries and the licence rule
 
-Bundled code must be MIT-compatible, listed in `inst/COPYRIGHTS` (and in
+Bundled code must be MIT-compatible (permissive: MIT, ISC, BSD, Apache-2.0
+with its licence text shipped beside the bundle), listed in `inst/COPYRIGHTS` (and in
 `Authors@R` as `ctb`/`cph` when it is substantial), and credited in the
 README. esbuild writes the bundle's licences to
 `excalidraw-widget.js.LEGAL.txt`. Current: Excalidraw 0.18.1, React 19,
-Mermaid (through @excalidraw/mermaid-to-excalidraw), rough.js,
+Mermaid (through @excalidraw/mermaid-to-excalidraw), MathJax 3 (mathjax-full,
+loaded on first use; `build.mjs` copies its licence to `mathjax.LICENSE.txt`),
+rough.js,
 perfect-freehand, lz-string, DiceBear with Open Peeps (CC0 art), the fonts
 in `inst/fonts/LICENSES`, and the excalidraw-libraries stickers.
 

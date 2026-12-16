@@ -1,7 +1,9 @@
 // The master Markdown document. Headings are canvases and blocks are their
 // elements; hidden scratchy:node/block comments give each a stable ID.
-import { fromMarkdown } from "mdast-util-from-markdown";
+import { fromMarkdown as parseMarkdown } from "mdast-util-from-markdown";
 import { toMarkdown } from "mdast-util-to-markdown";
+import { math } from "micromark-extension-math";
+import { mathFromMarkdown } from "mdast-util-math";
 import { parse as parseYaml, stringify as yaml } from "yaml";
 import { uid } from "../model.js";
 
@@ -23,6 +25,109 @@ const display = (n) =>
       : n.type === "image"
         ? n.alt || "Image"
         : plain(n);
+// Markdown with $$ display math and $ inline math. Inline math follows
+// Pandoc's (and Quarto's) rule, so "costs $5 and $10" stays text: the opening
+// $ must be followed by a non-space, the closing $ preceded by one and not
+// followed by a digit. Inline math that isn't a whole math paragraph becomes
+// "$...$" text, so lists, callouts and headings round-trip as before.
+function fromMarkdown(source) {
+  const tree = parseMarkdown(source, { extensions: [math()], mdastExtensions: [mathFromMarkdown()] });
+  const visit = (n) => {
+    if (!n.children) return;
+    const out = [];
+    for (const c of n.children) {
+      if (c.type === "inlineMath") {
+        const raw = source.slice(c.position.start.offset, c.position.end.offset);
+        const double = raw.startsWith("$$");
+        const after = source[c.position.end.offset] || "";
+        const ok = double || (/^\S/.test(c.value) && /\S$/.test(c.value) && !/\d/.test(after));
+        if (ok) out.push({ ...c, display: double });
+        else out.push({ type: "text", value: raw, position: c.position });
+      } else {
+        visit(c);
+        out.push(c);
+      }
+    }
+    // Merge text runs split by rejected math.
+    n.children = out.reduce((acc, c) => {
+      const last = acc.at(-1);
+      if (c.type === "text" && last?.type === "text")
+        acc[acc.length - 1] = { ...last, value: last.value + c.value, position: last.position && c.position ? { start: last.position.start, end: c.position.end } : last.position };
+      else acc.push(c);
+      return acc;
+    }, []);
+  };
+  visit(tree);
+  return tree;
+}
+const hasInlineMath = (n) => n.type === "inlineMath" || (n.children || []).some(hasInlineMath);
+const literalMath = (n) => {
+  if (n.type === "inlineMath") return { type: "text", value: n.display ? `$$${n.value}$$` : `$${n.value}$`, position: n.position };
+  return n.children ? { ...n, children: n.children.map(literalMath) } : n;
+};
+const TEXT_ESCAPES = { "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", $: "\\$", "&": "\\&", "#": "\\#", "%": "\\%", _: "\\_", "^": "\\^{}", "~": "\\~{}" };
+const texText = (s) => s.replace(/[\\{}$&#%_^~]/g, (c) => TEXT_ESCAPES[c]);
+/**
+ * TeX for a paragraph mixing prose and inline math, wrapped into lines of
+ * about `width` characters (MathJax does not break lines itself).
+ */
+export function paragraphTex(ast, width = 70) {
+  const tokens = [];
+  const walk = (n, style) => {
+    if (n.type === "inlineMath") tokens.push({ math: n.value, size: Math.max(1, Math.ceil(n.value.length * 0.6)) });
+    else if (n.type === "break") tokens.push({ br: true });
+    else if (typeof n.value === "string")
+      for (const word of n.value.split(/(\s+)/).filter(Boolean))
+        tokens.push(/^\s+$/.test(word) ? { space: true } : { text: word, style, size: word.length });
+    else
+      (n.children || []).forEach((c) =>
+        walk(c, n.type === "strong" ? "textbf" : n.type === "emphasis" ? "textit" : style),
+      );
+  };
+  walk(ast);
+  const lines = [[]];
+  let used = 0;
+  for (const t of tokens) {
+    if (t.br) {
+      lines.push([]);
+      used = 0;
+    } else if (t.space) {
+      if (lines.at(-1).length) lines.at(-1).push(t), (used += 1);
+    } else {
+      if (used + t.size > width && lines.at(-1).length) {
+        while (lines.at(-1).at(-1)?.space) lines.at(-1).pop();
+        lines.push([]);
+        used = 0;
+      }
+      lines.at(-1).push(t);
+      used += t.size;
+    }
+  }
+  const render = (line) => {
+    let out = "",
+      run = "",
+      runStyle;
+    const flush = () => {
+      if (run) out += runStyle ? `\\text{\\${runStyle}{${texText(run)}}}` : `\\text{${texText(run)}}`;
+      run = "";
+    };
+    for (const t of line) {
+      if (t.math !== undefined) {
+        flush();
+        out += `{${t.math}}`;
+      } else if (t.space) run += " ";
+      else {
+        if (run && runStyle !== t.style) flush();
+        runStyle = t.style;
+        run += t.text;
+      }
+    }
+    flush();
+    return out;
+  };
+  const rows = lines.filter((l) => l.length).map(render);
+  return rows.length > 1 ? `\\begin{array}{l}${rows.join(" \\\\ ")}\\end{array}` : rows[0] || "";
+}
 const links = (n) => [...(n.type === "link" ? [n.url] : []), ...(n.children || []).flatMap(links)];
 
 /** Parses a simple GFM pipe table paragraph into { headers, rows }, or null. */
@@ -88,7 +193,14 @@ export function parseMaster(source, { assignIds = false } = {}) {
     inserts = [];
   let pending = null,
     current = null;
-  for (const ast of tree.children) {
+  for (const raw of tree.children) {
+    // A paragraph with inline math is drawn as one equation image; elsewhere
+    // inline math stays "$...$" text (see fromMarkdown).
+    const mathParagraph =
+      raw.type === "paragraph" &&
+      hasInlineMath(raw) &&
+      !parsePipeTable(source.slice(raw.position.start.offset + front.offset, raw.position.end.offset + front.offset));
+    const ast = mathParagraph ? raw : literalMath(raw);
     const start = ast.position.start.offset + front.offset,
       end = ast.position.end.offset + front.offset;
     if (ast.type === "html") {
@@ -148,29 +260,46 @@ export function parseMaster(source, { assignIds = false } = {}) {
           ? ast.children[0]
           : null;
       const mermaid = ast.type === "code" && ast.lang?.toLowerCase() === "mermaid";
+      const lone = mathParagraph && ast.children.length === 1 ? ast.children[0] : null;
+      const equation =
+        ast.type === "math"
+          ? { tex: ast.value, display: true }
+          : mathParagraph
+            ? lone?.type === "inlineMath"
+              ? { tex: lone.value, display: Boolean(lone.display) }
+              : { tex: paragraphTex(ast), display: false }
+            : null;
       const table = !image && ast.type === "paragraph" ? parsePipeTable(entry.markdown) : null;
       const supported =
         Boolean(table) ||
+        Boolean(equation) ||
         ["paragraph", "list", "code", "blockquote"].includes(ast.type) &&
           !(
             ast.type === "list" &&
             ast.children.some((item) => item.children.some((child) => child.type !== "paragraph"))
           );
       if (!supported) warnings.push(`The ${ast.type} block is preserved as source text.`);
-      if (/\$\$/.test(entry.markdown))
-        warnings.push("Equations are shown as source text in this release.");
       current.blocks.push({
         ...entry,
         kind: image
           ? "image"
-          : mermaid
+          : equation
+            ? "math"
+            : mermaid
             ? "mermaid"
             : table
               ? "table"
               : supported
                 ? ast.type
                 : "unsupported",
-        text: image ? image.alt || "Image" : supported ? display(ast) : entry.markdown,
+        text: image
+          ? image.alt || "Image"
+          : equation
+            ? equation.tex
+            : supported
+              ? display(ast)
+              : entry.markdown,
+        math: equation || undefined,
         url: image?.url,
         table: table || undefined,
         links: [...new Set(links(ast))],

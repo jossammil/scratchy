@@ -54,11 +54,12 @@ const shortHash = (value) => {
   }
   return (h >>> 0).toString(36);
 };
+export const mathHash = (math) => shortHash(`${math?.display ? "D" : "I"}:${math?.tex || ""}`);
 export function projectScene(
   projectId,
   node,
   previous = emptyScene(),
-  { reflow = false, resources = {}, mermaidScenes = {} } = {},
+  { reflow = false, resources = {}, mermaidScenes = {}, mathImages = {} } = {},
 ) {
   const old = previous.elements || [],
     frameId = `slide_${node.id}`,
@@ -182,6 +183,52 @@ export function projectScene(
       } else {
         text(block.id, `[Missing image: ${block.url}]`, "missing-image", y);
         y += 70;
+      }
+    } else if (block.kind === "math") {
+      // An equation image, re-typeset only when its TeX changes (mathHash).
+      const prior = generated.get(block.id);
+      const hash = mathHash(block.math);
+      const reuse = prior?.type === "image" && binding(prior)?.mathHash === hash && files[prior.fileId];
+      const rendered = mathImages[block.id];
+      if (reuse || rendered?.dataURL) {
+        const fileId = reuse ? prior.fileId : `math_${hash}`;
+        if (!reuse)
+          files[fileId] = { id: fileId, mimeType: "image/svg+xml", dataURL: rendered.dataURL, created: Date.now() };
+        const fresh = !prior || prior.type !== "image";
+        const base = fresh
+          ? element("image", `md_${node.id}_${block.id}`, {
+              x: 64,
+              y,
+              fileId,
+              scale: [1, 1],
+              status: "saved",
+              frameId,
+            })
+          : prior;
+        // Keep the user's size and place; a new rendering keeps its height and the TeX's aspect ratio.
+        const size = reuse
+          ? {}
+          : fresh || reflow
+            ? { width: rendered.width, height: rendered.height }
+            : { width: (prior.height / rendered.height) * rendered.width };
+        const image = tagged(
+          {
+            ...base,
+            ...size,
+            fileId,
+            customData: { ...base.customData, scratchy: { ...base.customData?.scratchy, math: { ...block.math } } },
+            ...(reflow ? { x: block.math.display ? Math.max(64, 640 - (size.width ?? base.width) / 2) : 64, y, frameId } : {}),
+            ...(fresh && block.math.display ? { x: Math.max(64, 640 - rendered.width / 2) } : {}),
+            ...(reuse && !reflow ? {} : { version: (base.version || 1) + 1, versionNonce: nonce(), updated: Date.now() }),
+          },
+          { projectId, nodeId: node.id, blockId: block.id, kind: "math", mathHash: hash, role: "generated" },
+        );
+        elements.push(image);
+        y = Math.max(y, image.y + image.height + 24);
+      } else {
+        const msg = rendered?.error ? `[Equation error: ${rendered.error}]\n${block.text}` : block.text;
+        const e = text(block.id, msg, "code", y, 24);
+        y = Math.max(y, e.y + e.height + 24);
       }
     } else if (block.kind === "blockquote") {
       const priorGroup = generatedAll.get(block.id) || [];

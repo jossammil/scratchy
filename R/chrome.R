@@ -66,6 +66,35 @@ exc_mermaid <- function(code, font_size = 20) {
   fit_containers(scene_from_json(json))
 }
 
+#' Equations as Excalidraw images
+#'
+#' Typesets TeX with MathJax, the same way the scratchy editor does, in
+#' headless Chrome (needs the chromote package and Chrome or Chromium). The
+#' equation is an SVG image drawn with paths rather than fonts, so it looks
+#' the same in every export. The TeX is kept in the element's
+#' `customData$scratchy$math`, and the editor's Equation tab can edit it again.
+#'
+#' @param tex TeX source, as written between `$$` and `$$`.
+#' @param display `TRUE` for display style (as `$$...$$`), `FALSE` for inline
+#'   style (as `$...$`).
+#' @param font_size Size of the surrounding text, in pixels.
+#' @param color Colour of the equation.
+#' @return An `exc_scene` holding one image element.
+#' @export
+#' @examples
+#' \dontrun{
+#' exc_equation("\\hat\\beta = (X^\\top X)^{-1} X^\\top y") |>
+#'   exc_save("ols.svg")
+#' }
+exc_equation <- function(tex, display = TRUE, font_size = 28, color = "#1e1e1e") {
+  stopifnot(is.character(tex), length(tex) == 1, !is.na(tex))
+  json <- chrome_call(sprintf(
+    "window.scratchyHeadless.math(%s, %s, %s, %s)",
+    js_arg(tex), js_arg(isTRUE(display)), js_arg(font_size), js_arg(color)
+  ))
+  scene_from_json(json)
+}
+
 # Widen shapes whose label would have to break a word, and re-wrap labels.
 fit_containers <- function(scene) {
   els <- scene$elements

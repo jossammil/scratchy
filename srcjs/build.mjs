@@ -57,6 +57,9 @@ for (const family of readdirSync(fonts)) {
   cpSync(`${fonts}/${family}`, `${out}/fonts/${family}`, { recursive: true });
 }
 
+// MathJax (Apache-2.0) asks for its licence text to travel with it.
+cpSync("node_modules/mathjax-full/LICENSE", `${out}/mathjax.LICENSE.txt`);
+
 // Page used by R (through chromote) for Mermaid conversion and exact exports.
 writeFileSync(`${out}/headless.html`, `<!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="excalidraw-widget.css"></head>

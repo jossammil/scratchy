@@ -1,3 +1,12 @@
+# scratchy (development version)
+
+## Equations
+
+* Markdown projects render `$$...$$` display math and paragraphs with inline `$...$` math as equation images, typeset with MathJax. Inline math follows Pandoc's rule, so prices such as "$5 and $10" stay text. In lists, callouts and headings, inline math stays as written.
+* The editor sidebar has an **Equation** tab with a live preview. It adds an equation to any drawing, and selecting an equation loads its TeX for editing in place.
+* Equations are SVG drawn with paths rather than fonts, so they look the same on the canvas and in PowerPoint, PDF, SVG and R exports.
+* `exc_equation()` typesets TeX into an `exc_scene` from R through headless Chrome.
+
 # scratchy 0.2.0
 
 ## Browser workspace & presentations

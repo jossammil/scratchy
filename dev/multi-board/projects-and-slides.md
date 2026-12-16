@@ -12,7 +12,9 @@ Existing drawings migrate into **My sketches** without changing their scenes. **
 
 ## One source document per project
 
-**Source** opens a master Markdown tab. Every heading is a canvas; heading depth establishes its parent. Body paragraphs, simple lists, code and images become elements on that heading's canvas. Code is displayed and is never executed. A block containing a single web link gets a native canvas link. Multiple inline links remain in the source, with plain display text on the canvas. Unsupported blocks remain in the source and display as text; tables, equations, Quarto options and R execution are future work.
+**Source** opens a master Markdown tab. Every heading is a canvas; heading depth establishes its parent. Body paragraphs, simple lists, code and images become elements on that heading's canvas. Code is displayed and is never executed. A block containing a single web link gets a native canvas link. Multiple inline links remain in the source, with plain display text on the canvas. Unsupported blocks remain in the source and display as text; Quarto options and R execution are future work.
+
+Equations: a `$$...$$` block, or a paragraph containing inline `$...$` math, becomes an equation image typeset with MathJax (SVG drawn as paths, so exports match). Inline math follows Pandoc's rule (no space just inside the dollars, and no digit right after the closing one), so "$5 and $10" stays text. A paragraph mixing prose and math is typeset as one image, wrapped at about 70 characters per line. Equations are owned by the source: move or resize them freely, but edit the TeX in Source. They are typeset again only when their TeX changes. Inline math in lists, callouts and headings stays as `$...$` text.
 
 ```md
 ---
@@ -93,4 +95,4 @@ Repeat the three browser suites with `BROWSER=webkit`, and run `Rscript -e 'devt
 
 ## Limits
 
-Browser storage is not an off-device backup, and a browser does not confirm that a downloaded ZIP was kept. Closing a tab abruptly within the 300 ms save delay can lose that last change. Open editors use memory; close unused tabs. Undo is per visit. PowerPoint text is an editable approximation whose metrics depend on the fonts installed on the computer that opens it (choose Arial for portability); PDF uses rendered pages. Folder mirroring needs Chrome or Edge and pauses after a restart until permission is granted again; ZIP backup works everywhere. Equations and Quarto/R execution are on the [roadmap](roadmap.md).
+Browser storage is not an off-device backup, and a browser does not confirm that a downloaded ZIP was kept. Closing a tab abruptly within the 300 ms save delay can lose that last change. Open editors use memory; close unused tabs. Undo is per visit. PowerPoint text is an editable approximation whose metrics depend on the fonts installed on the computer that opens it (choose Arial for portability); PDF uses rendered pages. Folder mirroring needs Chrome or Edge and pauses after a restart until permission is granted again; ZIP backup works everywhere. Quarto/R execution is on the [roadmap](roadmap.md).

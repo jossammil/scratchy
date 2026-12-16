@@ -199,6 +199,7 @@ Bundled third-party pieces keep their own licences (see `inst/COPYRIGHTS` and
 - rough.js (MIT, Preet Shihn)
 - perfect-freehand (MIT, Steve Ruiz)
 - lz-string (MIT)
+- MathJax (Apache-2.0, The MathJax Consortium; equations)
 - fflate (MIT; ZIP backup in the standalone browser workspace)
 - mdast utilities (MIT), YAML (ISC), PptxGenJS (MIT), pdf-lib (MIT), and
   dependencies for the standalone project/slide workflow; the generated site

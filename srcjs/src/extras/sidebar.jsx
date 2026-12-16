@@ -1,5 +1,5 @@
-// The scratchy sidebar: stickers, people, style presets, Mermaid and
-// exports (animated SVG, Obsidian), inside Excalidraw's own Sidebar.
+// The scratchy sidebar: stickers, people, style presets, Mermaid, equations
+// and exports (animated SVG, Obsidian), inside Excalidraw's own Sidebar.
 import React, { useEffect, useState } from "react";
 import { Sidebar, CaptureUpdateAction, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import { presets, restyleElements } from "./restyle.js";
@@ -14,6 +14,7 @@ import {
   peepSvg,
   svgImageScene,
 } from "./assets.js";
+import { mathToSvg, mathOf, svgDataURL } from "../core/math.js";
 
 export const SIDEBAR = "scratchy";
 
@@ -40,6 +41,8 @@ const CSS = `
 .exr-sticker-preview{width:100%;height:52px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .exr-sticker-preview svg{max-width:100%;max-height:100%;width:auto;height:auto}
 .exr-sticker-name{font-size:.7rem;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exr-math-preview{min-height:3rem;display:flex;align-items:center;justify-content:center;padding:.5rem;border:1px dashed var(--default-border-color,#ced4da);border-radius:.5rem;background:#fff;overflow:auto}
+.exr-math-preview img{max-width:100%;height:auto}
 .exr-sidebar .sidebar-triggers{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .exr-sidebar .sidebar-tab-trigger{font-size:.8rem;height:auto;padding:.3rem .55rem;width:auto}
 `;
@@ -316,6 +319,100 @@ function Mermaid({ ctrl }) {
   );
 }
 
+// The one selected equation image, or null.
+function selectedEquation(api) {
+  const ids = Object.keys(api?.getAppState().selectedElementIds || {});
+  if (ids.length !== 1) return null;
+  const e = api.getSceneElements().find((x) => x.id === ids[0]);
+  return mathOf(e) ? e : null;
+}
+
+function Equation({ ctrl }) {
+  const [tex, setTex] = useState("e^{i\\pi} + 1 = 0");
+  const [display, setDisplay] = useState(true);
+  const [preview, setPreview] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState(null);
+  // Follow the selection: selecting an equation loads its TeX for editing.
+  useEffect(() => {
+    const api = ctrl.api;
+    if (!api?.onChange) return undefined;
+    let last = null;
+    const check = () => {
+      const e = selectedEquation(api);
+      const id = e?.id || null;
+      if (id === last) return;
+      last = id;
+      setTarget(e);
+      if (e) {
+        const m = mathOf(e);
+        setTex(m.tex);
+        setDisplay(m.display !== false);
+        setMsg("");
+      }
+    };
+    check();
+    return api.onChange(check);
+  }, [ctrl]);
+  // Live preview, shown as an <img> so nothing in the SVG can run or link.
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await mathToSvg(tex, { display });
+        if (live) setPreview({ src: svgDataURL(r.svg), error: null });
+      } catch (e) {
+        if (live) setPreview({ src: null, error: e.message });
+      }
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [tex, display]);
+  const fromSource = target?.customData?.scratchy?.markdown;
+  const run = async () => {
+    setBusy(true);
+    try {
+      if (target && !fromSource) {
+        await ctrl.updateMath(target.id, tex, { display });
+        setMsg("Equation updated.");
+      } else {
+        await ctrl.math(tex, { display });
+        setMsg("Equation added.");
+      }
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="exr-pane">
+      <div className="exr-msg">
+        Write TeX, as between $$ and $$. Select an equation on the canvas to edit it.
+      </div>
+      <textarea value={tex} spellCheck={false} aria-label="TeX" onChange={(e) => setTex(e.target.value)} />
+      <label className="exr-row">
+        <input type="checkbox" checked={display} onChange={(e) => setDisplay(e.target.checked)} /> Display style
+      </label>
+      <div className="exr-math-preview" aria-live="polite">
+        {preview?.src ? <img src={preview.src} alt={tex} /> : <span className="exr-msg exr-err">{preview?.error || "…"}</span>}
+      </div>
+      {fromSource ? (
+        <div className="exr-msg">This equation comes from the project's Markdown. Edit it in Source; Add makes a separate copy.</div>
+      ) : null}
+      <div className="exr-row">
+        <button className="exr-primary" disabled={busy || !preview?.src} onClick={run}>
+          {busy ? "Typesetting…" : target && !fromSource ? "Update equation" : "Add to drawing"}
+        </button>
+      </div>
+      {msg && <div className={`exr-msg${/error|Select/i.test(msg) ? " exr-err" : ""}`}>{msg}</div>}
+    </div>
+  );
+}
+
 function Export({ ctrl, cfg }) {
   const [duration, setDuration] = useState(5);
   const [loop, setLoop] = useState(false);
@@ -362,7 +459,7 @@ const icon = (
 
 export function ExtrasTrigger({ cfg = {} }) {
   return <Sidebar.Trigger name={SIDEBAR} tab={cfg.stickers ? "stickers" : "people"}
-                          title="scratchy: stickers, people, styles, Mermaid, exports" icon={icon} />;
+                          title="scratchy: stickers, people, styles, Mermaid, equations, exports" icon={icon} />;
 }
 
 /** cfg: { stickers: base URL of the sticker libraries (or false), download(name, blob, info), fileName() }. */
@@ -370,7 +467,7 @@ export function ExtrasSidebar({ ctrl, cfg = {} }) {
   injectCss();
   const tabs = [
     cfg.stickers !== false && cfg.stickers ? ["stickers", "Stickers"] : null,
-    ["people", "People"], ["style", "Style"], ["mermaid", "Mermaid"], ["export", "Export"],
+    ["people", "People"], ["style", "Style"], ["mermaid", "Mermaid"], ["math", "Equation"], ["export", "Export"],
   ].filter(Boolean);
   return (
     <Sidebar name={SIDEBAR} className="exr-sidebar">
@@ -384,6 +481,7 @@ export function ExtrasSidebar({ ctrl, cfg = {} }) {
         <Sidebar.Tab tab="people"><People ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="style"><Style ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="mermaid"><Mermaid ctrl={ctrl} /></Sidebar.Tab>
+        <Sidebar.Tab tab="math"><Equation ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="export"><Export ctrl={ctrl} cfg={cfg} /></Sidebar.Tab>
       </Sidebar.Tabs>
     </Sidebar>

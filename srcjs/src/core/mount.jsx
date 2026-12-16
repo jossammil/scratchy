@@ -14,6 +14,7 @@ import {
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
 import { mermaidToScene } from "./mermaid.js";
+import { mathToScene, mathOf } from "./math.js";
 import { ExtrasSidebar, ExtrasTrigger } from "../extras/sidebar.jsx";
 
 /** Scene JSON (text or object) -> { elements, appState, files }, repaired by Excalidraw. */
@@ -191,6 +192,40 @@ export function mount(el, opts = {}) {
     mermaid: when(async (code, { fontSize = 20, placement = "right" } = {}) => {
       const s = await mermaidToScene(code, fontSize);
       return ctrl.add({ elements: s.elements, files: s.files }, { placement });
+    }),
+    /** Typesets TeX and adds it as an equation image. Throws on a TeX error. */
+    math: when(async (tex, { display = true, fontSize = 28, color, placement = "right" } = {}) => {
+      const s = await mathToScene(tex, { display, fontSize, color });
+      return ctrl.add({ elements: s.elements, files: s.files }, { placement });
+    }),
+    /** Re-typesets the equation image `id` in place, keeping its position and scale. */
+    updateMath: when(async (id, tex, { display, fontSize, color } = {}) => {
+      const old = api.getSceneElements().find((e) => e.id === id);
+      const prev = mathOf(old);
+      if (!old || !prev) throw new Error("Select an equation first.");
+      const s = await mathToScene(tex, {
+        display: display ?? prev.display,
+        fontSize: fontSize ?? prev.fontSize ?? 28,
+        color: color ?? prev.color,
+      });
+      const made = s.elements[0];
+      const k = prev.width ? old.width / prev.width : 1;
+      addFiles(s);
+      const next = {
+        ...old,
+        fileId: made.fileId,
+        width: made.width * k,
+        height: made.height * k,
+        customData: { ...old.customData, scratchy: { ...old.customData?.scratchy, math: made.customData.scratchy.math } },
+        version: old.version + 1,
+        versionNonce: Math.floor(Math.random() * 2 ** 31),
+        updated: Date.now(),
+      };
+      api.updateScene({
+        elements: api.getSceneElements().map((e) => (e.id === id ? next : e)),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      return next;
     }),
     /** Call after the editor's element moved or was resized while hidden. */
     refresh() { api?.refresh(); },
