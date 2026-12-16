@@ -13,7 +13,9 @@ import {
 } from "@excalidraw/excalidraw";
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
-import { mermaidToScene } from "./mermaid.js";
+import { diagramFromMermaid, codeToCanvas } from "./diagram/mermaid.js";
+import { syncDrawing } from "./diagram/sync.js";
+import { diagramsIn, diagramTag } from "./diagram/canvas.js";
 import { mathToScene, mathOf } from "./math.js";
 import { ExtrasSidebar, ExtrasTrigger } from "../extras/sidebar.jsx";
 
@@ -130,12 +132,24 @@ export function mount(el, opts = {}) {
     opts.onSelection?.(Object.keys(appState.selectedElementIds || {}));
   }, opts.debounce ?? 400);
 
+  // Drawing edits to a diagram are written back to its code once the user
+  // pauses, never in the middle of a drag or while text is being typed.
+  const syncDiagrams = debounce(() => {
+    if (!api || opts.diagramSync === false) return;
+    const s = api.getAppState();
+    if (s.editingTextElement || s.newElement || s.selectedElementsAreBeingDragged || s.resizingElement || s.isResizing)
+      return syncDiagrams();
+    const next = syncDrawing(api.getSceneElementsIncludingDeleted());
+    if (next) api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+  }, 400);
+
   const onChange = (elements, appState, files) => {
     opts.onStateChange?.({ elements, appState, files });
     const v = getSceneVersion(elements);
     if (v === lastVersion) return;
     lastVersion = v;
     report(elements, appState, files);
+    if (elements.some(diagramTag)) syncDiagrams();
   };
 
   const when = (fn) => async (...args) => { await ready; return fn(...args); };
@@ -201,10 +215,42 @@ export function mount(el, opts = {}) {
     reset: when(() => api.resetScene()),
     /** See exportScene() for opts. */
     export: when((o = {}) => exportScene(ctrl.getSceneData(), o)),
-    /** Converts Mermaid text and adds it beside the drawing. Throws if Mermaid can't read it. */
+    /**
+     * Converts Mermaid text and adds it beside the drawing. Throws if Mermaid
+     * can't read it. Flowcharts stay linked to their code both ways; other
+     * types redraw from their code.
+     */
     mermaid: when(async (code, { fontSize = 20, placement = "right" } = {}) => {
-      const s = await mermaidToScene(code, fontSize);
+      const s = await diagramFromMermaid(code, { fontSize });
       return ctrl.add({ elements: s.elements, files: s.files }, { placement });
+    }),
+    /** The diagrams in the drawing: [{ diagramId, type, source, error }]. */
+    diagrams() {
+      if (!api) return [];
+      return [...diagramsIn(api.getSceneElements()).values()].map(({ diagramId, type, source, error }) => ({
+        diagramId,
+        type,
+        source,
+        error,
+      }));
+    },
+    /** The diagram the selection belongs to, or null. */
+    selectedDiagram() {
+      if (!api) return null;
+      const ids = new Set(Object.keys(api.getAppState().selectedElementIds || {}));
+      const els = api.getSceneElements();
+      const hit = els.find((e) => ids.has(e.id) && diagramTag(e))
+        || els.find((e) => ids.has(e.id) && e.containerId && diagramTag(els.find((c) => c.id === e.containerId)));
+      const id = diagramTag(hit)?.diagramId || diagramTag(els.find((c) => c.id === hit?.containerId))?.diagramId;
+      return id ? ctrl.diagrams().find((d) => d.diagramId === id) || null : null;
+    },
+    /** Redraws diagram `id` from new code, keeping what was moved by hand. Throws if Mermaid can't read it. */
+    updateDiagram: when(async (id, code, { fontSize = 20 } = {}) => {
+      syncDiagrams.cancel?.();
+      const r = await codeToCanvas(api.getSceneElementsIncludingDeleted(), id, code, { fontSize });
+      if (r.files && Object.keys(r.files).length) api.addFiles(Object.values(r.files));
+      api.updateScene({ elements: r.elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      return r;
     }),
     /** Typesets TeX and adds it as an equation image. Throws on a TeX error. */
     math: when(async (tex, { display = true, fontSize = 28, color, placement = "right" } = {}) => {
@@ -270,6 +316,7 @@ export function mount(el, opts = {}) {
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     destroy() {
       report.cancel();
+      syncDiagrams.cancel();
       listeners.clear();
       root.unmount();
       mounted.delete(el);

@@ -1,5 +1,13 @@
 # scratchy (development version)
 
+## Two-way Mermaid flowcharts
+
+* Flowcharts added from the **Mermaid** sidebar tab stay linked to their code. Select one and the tab shows its code: typing redraws the diagram after a short pause, and shapes you moved or restyled stay where they are. New steps are placed next to their neighbours.
+* Editing the drawing writes back to the code: rename a shape, change its kind (rectangle, diamond, ellipse), restyle an arrow (dashed, thick, arrowheads), delete shapes or arrows, or draw a new shape and connect it with an arrow. The change is made in place, so comments, `classDef`, `style` lines and the rest of the code are left as written.
+* When a canvas change can't be written into the code (for example removing a link from a diagram that uses `linkStyle`, or lines that place several nodes at once with `&`), the tab says why and the code is left alone.
+* In Markdown projects, ` ```mermaid ` flowchart blocks work the same way: canvas edits change the block in `project.md`, and editing the block keeps the layout you arranged.
+* Other diagram types (sequence, class, state, ER, mind maps) are still drawn one way: a code edit redraws them whole. Their own two-way support comes next.
+
 ## Linked boards
 
 * Select a shape and choose **Link to board…** in the project bar (or the command palette) to link it to another board. Clicking the shape's link icon opens that board, scrolled to the linked shape if the link names one. Links use board IDs (`scratchy://board/<id>`), so renaming or moving a board doesn't break them.

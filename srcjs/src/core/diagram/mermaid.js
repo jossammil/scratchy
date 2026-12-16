@@ -1,0 +1,105 @@
+// Mermaid code -> tagged Excalidraw elements. Flowchart shapes keep their node
+// IDs as keys, so a later conversion can be merged into a drawing the user has
+// rearranged; other diagram types are drawn one way (role "static").
+import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
+import { parseFlowchart } from "./flowchart.js";
+import { withTag, mergeDiagram, diagramTag } from "./canvas.js";
+import { diagramType } from "./sync.js";
+
+const newId = () =>
+  (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^\w]/g, "").slice(0, 20);
+
+export const newDiagramId = () => `dg_${newId().slice(0, 12)}`;
+
+export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fontSize = 20 } = {}) {
+  const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+  const { elements: skeleton, files } = await parseMermaidToExcalidraw(code, {
+    themeVariables: { fontSize: `${fontSize}px` },
+  });
+  const type = diagramType(code);
+  let model = null;
+  if (type === "flowchart") {
+    try {
+      model = parseFlowchart(code);
+    } catch {
+      model = null;
+    }
+  }
+  const nodes = new Map((model?.nodes || []).map((n) => [n.key, n])),
+    groups = new Set((model?.groups || []).map((g) => g.key));
+  const meta = new Map(),
+    rename = new Map(),
+    pairs = new Map();
+  for (const s of skeleton) {
+    if (s.type === "arrow" || !s.id) continue;
+    if (model && (nodes.has(s.id) || groups.has(s.id))) {
+      const id = newId();
+      rename.set(s.id, id);
+      meta.set(id, nodes.has(s.id)
+        ? { key: s.id, role: "node", shape: nodes.get(s.id).shape }
+        : { key: s.id, role: "group" });
+      s.id = id;
+    }
+  }
+  for (const s of skeleton) {
+    if (s.type === "arrow" && model && s.start?.id && s.end?.id) {
+      const from = s.start.id,
+        to = s.end.id,
+        pair = `${from}->${to}`,
+        n = (pairs.get(pair) || 0) + 1;
+      pairs.set(pair, n);
+      s.id = newId();
+      meta.set(s.id, { key: `${pair}#${n}`, role: "edge" });
+      s.start = { ...s.start, id: rename.get(from) || from };
+      s.end = { ...s.end, id: rename.get(to) || to };
+    } else if (!meta.has(s.id)) {
+      const old = s.id;
+      s.id = newId();
+      if (old) rename.set(old, s.id);
+      // A double circle's inner ring belongs to its node.
+      const ring = model && (s.groupIds || []).find((g) => g.startsWith("doublecircle_"));
+      meta.set(s.id, ring
+        ? { key: ring.replace(/^doublecircle_|\}$/g, ""), role: "decor" }
+        : { key: s.id, role: "static" });
+    }
+  }
+  for (const s of skeleton)
+    if (s.type === "arrow" && !model) {
+      if (s.start?.id && rename.has(s.start.id)) s.start = { ...s.start, id: rename.get(s.start.id) };
+      if (s.end?.id && rename.has(s.end.id)) s.end = { ...s.end, id: rename.get(s.end.id) };
+    }
+  const converted = convertToExcalidrawElements(skeleton, { regenerateIds: false });
+  const elements = converted.map((e) => {
+    let m = meta.get(e.id);
+    if (!m && e.containerId) {
+      const c = meta.get(e.containerId);
+      m = c && c.role !== "static" ? { key: c.key, role: "label" } : { key: e.id, role: "static" };
+    }
+    m ||= { key: e.id, role: "static" };
+    return withTag(e, {
+      diagramId,
+      syntax: "mermaid",
+      type,
+      ...m,
+      ...(m.role === "node" ? { elementType: e.type } : {}),
+      source: code,
+      rev: 0,
+    });
+  });
+  return { elements, files: files || {}, type, twoWay: Boolean(model) };
+}
+
+/**
+ * Redraws diagram `diagramId` from `code`, keeping what the user moved.
+ * Returns { elements, files, type } for the whole drawing.
+ */
+export async function codeToCanvas(elements, diagramId, code, { fontSize = 20, origin, decorate, frameId, groupIds } = {}) {
+  const fresh = await diagramFromMermaid(code, { diagramId, fontSize });
+  const existing = elements.filter((e) => !e.isDeleted && diagramTag(e)?.diagramId === diagramId);
+  const merged = mergeDiagram(existing, fresh.elements, { origin, decorate, frameId, groupIds });
+  const byId = new Map(merged.map((e) => [e.id, e]));
+  const out = elements.map((e) => byId.get(e.id) || e);
+  const seen = new Set(elements.map((e) => e.id));
+  for (const e of merged) if (!seen.has(e.id)) out.push(e);
+  return { elements: out, files: fresh.files, type: fresh.type, added: merged.filter((e) => !seen.has(e.id)) };
+}

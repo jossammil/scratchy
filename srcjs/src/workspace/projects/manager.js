@@ -23,9 +23,21 @@ import {
   adoptText,
   cloneScene,
   mathHash,
+  blockDiagramId,
 } from "../presentations/layout.js";
+import { diagramsIn, diagramTag, retag } from "../../core/diagram/canvas.js";
+import { canvasToCode } from "../../core/diagram/sync.js";
 
 const tick = () => new Promise(requestAnimationFrame);
+// The hash projectScene stores on Mermaid elements (FNV-1a, base 36).
+const mermaidHash = (text) => {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+};
 // Copies of several boards link to each other, not back to the originals.
 const relink = (copies, boardMap) => {
   for (const c of copies) {
@@ -246,8 +258,24 @@ export class ProjectManager {
         parsed = parseMaster(source),
         heading = parsed.nodes.find((n) => n.id === node.id);
       const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid", "math", "chunk-output"]);
+      // Diagrams first: drawing edits become the block's Mermaid code, and
+      // shapes or arrows that joined a diagram are tagged as part of it.
+      for (const b of heading?.blocks || []) {
+        if (b.kind !== "mermaid") continue;
+        const id = blockDiagramId(node.id, b.id);
+        const result = canvasToCode(scene.elements, id);
+        let code = diagramsIn(scene.elements).get(id)?.source;
+        if (result?.source) {
+          scene.elements = retag(scene.elements, id, { source: result.source, assign: result.assign });
+          code = result.source;
+        }
+        if (typeof code === "string" && code !== b.text) source = setBlockText(source, node.id, b.id, code);
+      }
+      const inDiagram = new Set(scene.elements.filter((e) => diagramTag(e)).map((e) => e.id));
       const blocksById = new Map((heading?.blocks || []).map((b) => [b.id, b]));
-      const texts = scene.elements.filter((e) => e.type === "text" && !e.isDeleted),
+      const texts = scene.elements.filter(
+          (e) => e.type === "text" && !e.isDeleted && !inDiagram.has(e.id) && !inDiagram.has(e.containerId),
+        ),
         seen = new Set();
       let titleHidden = heading.hidden,
         titleText = heading.title;
@@ -490,25 +518,27 @@ export class ProjectManager {
   /** Converts new or changed mermaid blocks on a node into Excalidraw scenes. */
   async resolveMermaid(node, baseScene, { reflow = false } = {}) {
     const blocks = node.blocks.filter((b) => b.kind === "mermaid");
-    if (!blocks.length || typeof this.w.S?.mermaidToScene !== "function") return {};
+    const S = this.w.S;
+    if (!blocks.length || typeof (S?.diagramFromMermaid || S?.mermaidToScene) !== "function") return {};
     const live = (baseScene.elements || []).filter((e) => !e.isDeleted);
     const out = {};
     for (const block of blocks) {
+      const diagramId = blockDiagramId(node.id, block.id);
       const prior = live.filter(
-        (e) => binding(e)?.nodeId === node.id && binding(e)?.blockId === block.id,
+        (e) =>
+          (binding(e)?.nodeId === node.id && binding(e)?.blockId === block.id) ||
+          diagramTag(e)?.diagramId === diagramId,
       );
       if (!reflow && prior.length) {
         // Let projectScene reuse unchanged Mermaid elements without invoking Mermaid again.
-        let h = 2166136261;
-        for (let i = 0; i < block.text.length; i++) {
-          h ^= block.text.charCodeAt(i);
-          h = Math.imul(h, 16777619);
-        }
-        const hash = (h >>> 0).toString(36);
-        if (prior.every((e) => binding(e)?.mermaidHash === hash)) continue;
+        const drawn = diagramsIn(prior).get(diagramId)?.source;
+        if (drawn !== undefined ? drawn === block.text : prior.every((e) => binding(e)?.mermaidHash === mermaidHash(block.text)))
+          continue;
       }
       try {
-        out[block.id] = await this.w.S.mermaidToScene(block.text, 20);
+        out[block.id] = S.diagramFromMermaid
+          ? await S.diagramFromMermaid(block.text, { diagramId, fontSize: 20 })
+          : await S.mermaidToScene(block.text, 20);
       } catch (error) {
         out[block.id] = { error: error.message || "Could not parse Mermaid diagram." };
       }

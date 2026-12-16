@@ -977,6 +977,59 @@ try {
     expect(r.link === `scratchy://board/${r.detailId}`, `link after re-layout: ${r.link}`);
     expect(r.changed === "Load, model, report.", r.changed);
   });
+  await check("Mermaid blocks edit both ways: canvas edits rewrite the code, code edits keep the layout", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const { project } = await w.projects.manager.create(
+        "Flow deck",
+        "# Process\n\n```mermaid\nflowchart LR\n  A[Collect] --> B{Clean?}\n  B -->|yes| C(Report)\n```\n",
+      );
+      await w.switchTo(project.nodes[0].boardId);
+      const api = () => w.active.ctrl.api;
+      const tag = (e) => e.customData?.scratchy?.diagram;
+      const node = (k) => api().getSceneElements().find((e) => tag(e)?.key === k && tag(e)?.role === "node");
+      const label = (k) => api().getSceneElements().find((e) => e.containerId === node(k)?.id);
+      const keys = api().getSceneElements().filter(tag).map((e) => `${tag(e).role}:${tag(e).key}`);
+      // On the canvas: move A, rename C, connect a new shape to C.
+      const a = node("A"), c = node("C"), cl = label("C");
+      api().updateScene({
+        elements: [
+          ...api().getSceneElementsIncludingDeleted().map((e) =>
+            e.id === a.id ? { ...e, x: e.x - 40, y: e.y + 300, version: e.version + 1 }
+            : e.id === cl.id ? { ...e, text: "Publish", originalText: "Publish", version: e.version + 1 }
+            : e.id === c.id ? { ...e, boundElements: [...(e.boundElements || []), { id: "e2e-arrow", type: "arrow" }], version: e.version + 1 }
+            : e),
+          { ...c, id: "e2e-box", x: c.x + 300, boundElements: [{ id: "e2e-box-t", type: "text" }, { id: "e2e-arrow", type: "arrow" }], customData: undefined, groupIds: [], version: 1 },
+          { ...cl, id: "e2e-box-t", containerId: "e2e-box", text: "Share", originalText: "Share", customData: undefined, groupIds: [], version: 1 },
+          { ...api().getSceneElements().find((e) => e.type === "arrow" && tag(e)), id: "e2e-arrow", customData: undefined, groupIds: [], label: undefined, boundElements: [],
+            startBinding: { elementId: c.id, focus: 0, gap: 4 }, endBinding: { elementId: "e2e-box", focus: 0, gap: 4 }, version: 1 },
+        ],
+      });
+      await wait(900);
+      await w.flush();
+      const afterCanvas = (await w.store.project(project.id)).source;
+      const movedA = { x: node("A").x, y: node("A").y };
+      // In the code: rename A, add D. A stays where it was moved.
+      await w.projects.manager.apply(project.id, afterCanvas.replace("A[Collect]", "A[Gather]").replace(/(```\n?)$/m, "  Share --> D[Archive]\n$1"));
+      await wait(600);
+      return {
+        keys,
+        afterCanvas,
+        movedA,
+        aNow: { x: node("A").x, y: node("A").y },
+        aLabel: label("A")?.originalText,
+        hasD: Boolean(node("D")),
+        shareKept: node("Share")?.id === "e2e-box",
+      };
+    });
+    expect(["node:A", "node:B", "node:C", "edge:A->B#1", "edge:B->C#1"].every((k) => r.keys.includes(k)), r.keys.join(" "));
+    expect(/C\(Publish\)/.test(r.afterCanvas), `rename not written: ${r.afterCanvas}`);
+    expect(/C --> Share\(Share\)/.test(r.afterCanvas), `new step not written: ${r.afterCanvas}`);
+    expect(r.aNow.x === r.movedA.x && r.aNow.y === r.movedA.y, `A moved by a code edit: ${JSON.stringify(r)}`);
+    expect(r.aLabel === "Gather", r.aLabel);
+    expect(r.hasD && r.shareKept, JSON.stringify(r));
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

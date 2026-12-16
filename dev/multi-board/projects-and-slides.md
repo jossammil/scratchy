@@ -44,6 +44,8 @@ Source edits remain a browser-saved draft until **Apply to canvases**. The previ
 
 Canvas text changes flow back into the master after editing finishes, including new annotations and shape labels. Deleting body text removes its block; Undo restores it under the same identity. Deleting a title hides the title while retaining the canvas. Source edits retain drawing elements, positions, fonts and colors. **Reflow Markdown text** explicitly resets generated text positions; hand drawings and annotations remain in place.
 
+Mermaid flowchart blocks are edited both ways. Moving, relabelling, reshaping, connecting or deleting their shapes on the canvas rewrites the block's code in place; editing the block redraws it while keeping shapes where they were moved. Elements carry `customData.scratchy.diagram { diagramId, key, role, source, rev }`, where `key` is the Mermaid node ID or `from->to#n` for an arrow and `diagramId` is `md_<node id>_<block id>`. Canvas edits the code can't express (see `UnsupportedEdit` in `srcjs/src/core/diagram/flowchart.js`) leave the code unchanged and mark the diagram with an error. Other diagram types stay code-owned.
+
 **Add image…** embeds an image under a relative `assets/` path and applies the source and image together. Referenced images must be bundled with the project; Scratchy does not silently fetch remote resources. Missing images show a placeholder and block slide exports.
 
 ## Presentations

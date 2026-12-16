@@ -143,6 +143,37 @@ await check("converts Mermaid", async () => {
   return `${(await scene()).length - before} elements`;
 });
 
+await check("Mermaid code pane follows the selected flowchart both ways", async () => {
+  const pane = page.locator(".exr-sidebar textarea[aria-label='Mermaid code']");
+  await page.evaluate(async () => {
+    const c = window.scratchy.ctrl;
+    await c.mermaid("flowchart LR\n  P[Plan] --> Q[Build]");
+    const p = c.api.getSceneElements().find((e) => e.customData?.scratchy?.diagram?.key === "P" && e.type !== "text");
+    c.api.updateScene({ appState: { selectedElementIds: { [p.id]: true } } });
+  });
+  await openTab("mermaid");
+  await page.waitForFunction(() => document.querySelector(".exr-sidebar textarea")?.value.includes("P[Plan]"), null, { timeout: 5000 });
+  // Typing redraws: the new node appears, P keeps its id.
+  await pane.fill("flowchart LR\n  P[Plan] --> Q[Build]\n  Q --> R[Ship]");
+  await page.waitForFunction(
+    () => window.scratchy.ctrl.api.getSceneElements().some((e) => e.customData?.scratchy?.diagram?.key === "R"),
+    null,
+    { timeout: 10000 },
+  );
+  // A canvas rename comes back into the pane.
+  await page.evaluate(() => {
+    const api = window.scratchy.ctrl.api,
+      q = api.getSceneElements().find((e) => e.customData?.scratchy?.diagram?.key === "Q" && e.type === "text");
+    api.updateScene({
+      elements: api.getSceneElementsIncludingDeleted().map((e) =>
+        e.id === q.id ? { ...e, text: "Test", originalText: "Test", version: e.version + 1 } : e,
+      ),
+    });
+  });
+  await page.waitForFunction(() => document.querySelector(".exr-sidebar textarea")?.value.includes("Q[Test]"), null, { timeout: 5000 });
+  return await pane.inputValue();
+});
+
 await check("exports PNG and SVG", async () => {
   await openTab("export");
   const png = await download("PNG");

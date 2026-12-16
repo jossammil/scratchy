@@ -1,6 +1,6 @@
 // The scratchy sidebar: stickers, people, style presets, Mermaid, equations
 // and exports (animated SVG, Obsidian), inside Excalidraw's own Sidebar.
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Sidebar, CaptureUpdateAction, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import { presets, restyleElements } from "./restyle.js";
 import { animateSvg } from "./animate.js";
@@ -299,22 +299,94 @@ function Style({ ctrl }) {
   );
 }
 
+const TWO_WAY_TYPES = new Set(["flowchart"]);
+
 function Mermaid({ ctrl }) {
   const [code, setCode] = useState("flowchart LR\n  Data --> Sketch --> Share");
+  const [target, setTarget] = useState(null);
   const [msg, setMsg] = useState("");
+  const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const run = async () => {
+  // Typed but not yet drawn; while set, canvas edits don't overwrite the text.
+  const dirty = useRef(false);
+  const shown = useRef(null);
+  // Follow the selection, and the code the drawing writes back.
+  useEffect(() => {
+    const api = ctrl.api;
+    if (!api?.onChange) return undefined;
+    let last = null;
+    const check = () => {
+      const d = ctrl.selectedDiagram();
+      if (!d) {
+        if (last) setTarget(null);
+        last = null;
+        return;
+      }
+      if (d.diagramId !== last || (!dirty.current && d.source !== shown.current)) {
+        if (d.diagramId !== last) dirty.current = false;
+        last = d.diagramId;
+        shown.current = d.source;
+        setTarget(d);
+        setCode(d.source);
+        setMsg("");
+      }
+      setError(d.error || null);
+    };
+    check();
+    return api.onChange(check);
+  }, [ctrl]);
+  // Typing into a selected diagram's code redraws it after a short pause.
+  useEffect(() => {
+    if (!target || !dirty.current) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        await ctrl.updateDiagram(target.diagramId, code);
+        shown.current = code;
+        dirty.current = false;
+        setError(null);
+      } catch (e) {
+        setError(`Mermaid could not read that: ${e.message}`);
+      }
+    }, 700);
+    return () => clearTimeout(t);
+  }, [code, target]);
+  const add = async () => {
     setBusy(true);
-    try { const els = await ctrl.mermaid(code); setMsg(`Added ${els.length} elements.`); }
-    catch (e) { setMsg(`Mermaid could not read that: ${e.message}`); }
-    finally { setBusy(false); }
+    try {
+      const els = await ctrl.mermaid(code);
+      setMsg(`Added ${els.length} elements.`);
+      setError(null);
+    } catch (e) {
+      setError(`Mermaid could not read that: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
   };
+  const twoWay = target && TWO_WAY_TYPES.has(target.type);
   return (
     <div className="exr-pane">
-      <div className="exr-msg">Flowcharts, sequence and class diagrams become editable shapes; other diagram types come in as an image.</div>
-      <textarea value={code} spellCheck={false} onChange={(e) => setCode(e.target.value)} />
-      <div className="exr-row"><button className="exr-primary" disabled={busy} onClick={run}>{busy ? "Converting…" : "Add to drawing"}</button></div>
-      {msg && <div className={`exr-msg${msg.startsWith("Mermaid") ? " exr-err" : ""}`}>{msg}</div>}
+      <div className="exr-msg">
+        {target
+          ? twoWay
+            ? "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
+            : "Editing the selected diagram. Changes to the code redraw it; changes on the canvas are not written back for this diagram type."
+          : "Write Mermaid code and add it. Flowcharts stay linked to their code both ways; select a diagram to edit its code."}
+      </div>
+      <textarea
+        value={code}
+        spellCheck={false}
+        aria-label="Mermaid code"
+        onChange={(e) => {
+          dirty.current = true;
+          setCode(e.target.value);
+        }}
+      />
+      <div className="exr-row">
+        <button className={target ? "" : "exr-primary"} disabled={busy} onClick={add}>
+          {busy ? "Converting…" : target ? "Add as a new diagram" : "Add to drawing"}
+        </button>
+      </div>
+      {error ? <div className="exr-msg exr-err" role="alert">{error}</div> : msg ? <div className="exr-msg">{msg}</div> : null}
     </div>
   );
 }
