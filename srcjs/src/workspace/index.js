@@ -14,6 +14,7 @@ import "./workspace.css";
 import { ProjectUI } from "./projects/ui.js";
 import { CommandPalette } from "./palette.js";
 import { FolderMirror } from "./mirror.js";
+import { ChunkRunner } from "./runtime/runner.js";
 import { el, html, askText } from "./dom.js";
 
 const button = (text, action, label = text) => {
@@ -226,6 +227,7 @@ class Workspace {
     this.projects = new ProjectUI(this);
     this.palette = new CommandPalette(this);
     this.mirror = new FolderMirror(this);
+    this.runner = new ChunkRunner(this);
   }
   focusedBoardId() {
     return this.splitId && this.focusedPane === "secondary" ? this.splitId : this.activeId;

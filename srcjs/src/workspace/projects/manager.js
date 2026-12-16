@@ -235,7 +235,7 @@ export class ProjectManager {
         scene = JSON.parse(json),
         parsed = parseMaster(source),
         heading = parsed.nodes.find((n) => n.id === node.id);
-      const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid", "math"]);
+      const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid", "math", "chunk-output"]);
       const blocksById = new Map((heading?.blocks || []).map((b) => [b.id, b]));
       const texts = scene.elements.filter((e) => e.type === "text" && !e.isDeleted),
         seen = new Set();

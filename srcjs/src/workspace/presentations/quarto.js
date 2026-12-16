@@ -1,6 +1,7 @@
 // Quarto (.qmd) export for a browser project: bundles slides.qmd using
 // format: excalidraw-revealjs, rendered slide SVGs, and editable .excalidraw scenes.
 import { zip, strToU8 } from "fflate";
+import { parseMaster } from "../projects/markdown.js";
 
 const packZip = (files) =>
   new Promise((resolve, reject) =>
@@ -16,8 +17,28 @@ const slug = (s) =>
 
 const yamlQuote = (s) => JSON.stringify(String(s || "Untitled"));
 
-/** Builds the Quarto slides.qmd text for a deck of slides. */
-export function buildQuartoSource(deck, slideFiles) {
+// R chunks per canvas, from the master source, as written (```{r ...}).
+function chunksByNode(source) {
+  if (!source) return new Map();
+  try {
+    return new Map(
+      parseMaster(source).nodes.map((n) => [
+        n.id,
+        n.blocks.filter((b) => b.kind === "chunk").map((b) => `\`\`\`${b.chunk.info}\n${b.text}\n\`\`\``),
+      ]),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * Builds the Quarto slides.qmd text for a deck of slides. A canvas with R
+ * chunks is followed by a slide holding those chunks, live, so
+ * `quarto render` runs them.
+ */
+export function buildQuartoSource(deck, slideFiles, source = "") {
+  const chunks = chunksByNode(source);
   const lines = [
     "---",
     `title: ${yamlQuote(deck.title)}`,
@@ -34,6 +55,11 @@ export function buildQuartoSource(deck, slideFiles) {
     lines.push("");
     lines.push(`![${item.node.title}](${file}){fig-align="center" width="100%"}`);
     lines.push("");
+    const code = chunks.get(item.node.id) || [];
+    if (code.length) {
+      lines.push(`## ${item.node.title}: R {.scrollable}`, "");
+      for (const c of code) lines.push(c, "");
+    }
   });
   return lines.join("\n");
 }
@@ -65,7 +91,7 @@ export async function exportQuarto(
     files[`canvases/${name}.excalidraw`] = strToU8(JSON.stringify(item.scene, null, 2));
     progress(i + 1, deck.slides.length);
   }
-  files["slides.qmd"] = strToU8(buildQuartoSource(deck, slideFiles));
+  files["slides.qmd"] = strToU8(buildQuartoSource(deck, slideFiles, source));
   if (source) files["project.md"] = strToU8(source);
   files["README.txt"] = strToU8(
     [
@@ -76,6 +102,7 @@ export async function exportQuarto(
       "  quarto render slides.qmd",
       "",
       "Editable Excalidraw canvases are in canvases/, and slide graphics are in slides/.",
+      "R chunks (```{r}) follow their slide and run when Quarto renders the deck.",
       "",
     ].join("\n"),
   );

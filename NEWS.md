@@ -1,5 +1,12 @@
 # scratchy (development version)
 
+## R and Quarto code chunks
+
+* In Markdown projects, Quarto-style ```` ```{r} ```` chunks are runnable; plain ```` ```r ```` code stays as it was. Chunks never run on their own: use **▶ Run R** in the project bar, or **Run R chunks on this canvas** in the command palette.
+* By default chunks run in R in the browser (webR 0.6.1, downloaded from webr.r-wasm.org on the first run). `scratchy_connect()` runs them in your own R session instead, through a token-protected server on 127.0.0.1. Paste its address into **Connect to R on this computer…**, or open the link it prints.
+* Printed output, messages and errors appear under each chunk, with errors in red. Plots appear as images. Everything later on the canvas moves down to make room, and the output is saved with the canvas, not the Markdown. Editing a chunk's code greys its output out until it runs again.
+* Quarto export puts each canvas's chunks on a slide after it, as live chunks that `quarto render` runs.
+
 ## Equations
 
 * Markdown projects render `$$...$$` display math and paragraphs with inline `$...$` math as equation images, typeset with MathJax. Inline math follows Pandoc's rule, so prices such as "$5 and $10" stay text. In lists, callouts and headings, inline math stays as written.
