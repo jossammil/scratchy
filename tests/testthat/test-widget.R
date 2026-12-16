@@ -70,6 +70,24 @@ test_that("Mermaid and exact exports run through headless Chrome", {
   expect_s3_class(read_excalidraw(svg_file), "exc_scene")
 })
 
+test_that("equations are typeset through headless Chrome and keep their TeX", {
+  skip_on_cran()
+  skip_if_not_installed("chromote")
+  skip_if(is.null(tryCatch(chromote::find_chrome(), error = function(e) NULL)), "no Chrome")
+  withr::defer(chrome_close())
+  eq <- exc_equation("\\frac{a}{b} + x^2")
+  expect_length(eq$elements, 1)
+  img <- eq$elements[[1]]
+  expect_equal(img$type, "image")
+  expect_equal(img$customData$scratchy$math$tex, "\\frac{a}{b} + x^2")
+  expect_true(img$customData$scratchy$math$display)
+  expect_match(eq$files[[img$fileId]]$dataURL, "^data:image/svg\\+xml;base64,")
+  expect_error(exc_equation("\\frac{a}{"), "TeX error")
+  svg_file <- withr::local_tempfile(fileext = ".svg")
+  exc_save(eq, svg_file)
+  expect_gt(file.size(svg_file), 500)
+})
+
 test_that("the extras sidebar brings the sticker libraries along", {
   w <- excalidraw(exc_scene())
   deps <- vapply(w$dependencies, `[[`, "", "name")

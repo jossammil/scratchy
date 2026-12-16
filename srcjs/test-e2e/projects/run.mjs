@@ -839,6 +839,48 @@ try {
       await page.evaluate((id) => window.scratchy.workspace.switchTo(id), rich.boardId);
     },
   );
+  await check("equations typeset on slides, re-typeset on edit and export to PowerPoint", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        { project } = await w.projects.manager.create(
+          "Maths",
+          "---\ntitle: Maths\n---\n# Equations\n\n$$\n\\hat\\beta = (X^\\top X)^{-1} X^\\top y\n$$\n\nThe area is $\\pi r^2$ here.\n\nIt costs $5 and $10.\n",
+        );
+      await w.switchTo(project.nodes[0].boardId);
+      const math = () =>
+        w.active.ctrl.api
+          .getSceneElements()
+          .filter((e) => !e.isDeleted && e.customData?.scratchy?.markdown?.kind === "math");
+      const before = math();
+      await w.flush();
+      const saved = (await w.store.project(project.id)).source;
+      await w.projects.manager.apply(project.id, saved.replace("\\hat\\beta", "\\tilde\\beta"));
+      await new Promise((r) => setTimeout(r, 300));
+      const after = math();
+      const files = w.active.ctrl.api.getFiles();
+      return {
+        id: project.id,
+        before: before.map((e) => [e.type, e.fileId]),
+        after: after.map((e) => [e.id, e.fileId, e.customData.scratchy.math?.tex]),
+        svg: after.every((e) => files[e.fileId]?.mimeType === "image/svg+xml"),
+        kept: saved.includes("\\hat\\beta") && saved.includes("It costs $5 and $10."),
+        text: w.active.ctrl.api.getSceneElements().some((e) => e.originalText === "It costs $5 and $10."),
+      };
+    });
+    expect(r.before.length === 2 && r.before.every(([t]) => t === "image"), JSON.stringify(r.before));
+    expect(r.kept, "saving the canvas changed or dropped equation source");
+    expect(r.text, "prices were taken for math");
+    expect(r.svg, "equation files are not SVG");
+    expect(r.after[0][1] !== r.before[0][1] && /tilde/.test(r.after[0][2]), JSON.stringify(r.after));
+    expect(r.after[1][1] === r.before[1][1], "an unchanged equation was re-typeset");
+    const wait = page.waitForEvent("download");
+    await page.evaluate((id) => window.scratchy.workspace.projects.export(id, "pptx"), r.id);
+    const pptx = unzipSync(await readFile(await (await wait).path()));
+    expect(
+      Object.keys(pptx).some((k) => k.startsWith("ppt/media/")),
+      "no equation image in PowerPoint",
+    );
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

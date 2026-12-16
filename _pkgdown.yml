@@ -73,6 +73,7 @@ reference:
       - exc_template_fill
       - exc_template_example
       - exc_mermaid
+      - exc_equation
       - exc_d2
   - title: Editor, Shiny and the app
     contents:

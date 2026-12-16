@@ -6,6 +6,7 @@ import "@excalidraw/excalidraw/index.css";
 import { mount, parseScene } from "./core/mount.jsx";
 import { exportScene } from "./core/export.js";
 import { mermaidToScene } from "./core/mermaid.js";
+import { mathToSvg, mathToScene, svgDataURL } from "./core/math.js";
 import { readDrawingFile, drawingBlob, isDrawingName, drawingStem } from "./core/files.js";
 import { animateSvg } from "./extras/animate.js";
 import { toObsidian, fromObsidian, isObsidian } from "./extras/obsidian.js";
@@ -25,8 +26,8 @@ export const extras = {
   stickerIndex, stickerLibrary, peepSvg, peepOptions, svgImageScene, download: defaultDownload,
 };
 export const files = { readDrawingFile, drawingBlob, isDrawingName, drawingStem };
-export { mount, parseScene, exportScene, mermaidToScene };
+export { mount, parseScene, exportScene, mermaidToScene, mathToSvg, mathToScene, svgDataURL };
 
-const Scratchy = { version, mount, parseScene, exportScene, mermaidToScene, extras, files };
+const Scratchy = { version, mount, parseScene, exportScene, mermaidToScene, mathToSvg, mathToScene, svgDataURL, extras, files };
 globalThis.Scratchy = Scratchy;
 export default Scratchy;

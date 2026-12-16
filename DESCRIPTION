@@ -9,6 +9,7 @@ Authors@R: c(
     person("Stephen", "Ruiz", role = c("ctb", "cph"), comment = "perfect-freehand"),
     person("pieroxy", role = c("ctb", "cph"), comment = "lz-string"),
     person("Florian", "Koerner", role = c("ctb", "cph"), comment = "DiceBear"),
+    person("The MathJax Consortium", role = c("ctb", "cph"), comment = "MathJax (Apache-2.0)"),
     person("Pablo", "Stanley", role = "ctb", comment = "Open Peeps artwork (CC0)"),
     person("Ellinor", "Rapp", role = "cph", comment = "Virgil font"),
     person("Shannon", "Miwa", role = "cph", comment = "Comic Shanns font")

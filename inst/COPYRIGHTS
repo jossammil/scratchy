@@ -4,8 +4,8 @@ Standalone website workspace (site-dist/workspace/, not the R widget)
   fflate 0.8.3, Copyright (c) 2026 Arjun Barrett. MIT License.
   Licence: srcjs/src/workspace/fflate.LICENSE; copied to the website as
   workspace/fflate.LICENSE.txt. The workspace uses fflate for ZIP backups.
-  Markdown parsing/writing: mdast-util-from-markdown and mdast-util-to-markdown
-  (MIT); yaml (ISC); PptxGenJS (MIT); pdf-lib (MIT), and their dependencies.
+  Markdown parsing/writing: mdast-util-from-markdown, mdast-util-to-markdown,
+  mdast-util-math and micromark-extension-math (MIT); yaml (ISC); PptxGenJS (MIT); pdf-lib (MIT), and their dependencies.
   The site build emits workspace/THIRD-PARTY-NOTICES.txt containing the exact
   bundled package versions and their license notices. These are site-only
   libraries and are not added to the shared R widget bundle.
@@ -57,3 +57,7 @@ inst/htmlwidgets/lib/excalidraw-widget/
   pieroxy), DiceBear with Open Peeps (MIT code, CC0 art) and their
   dependencies; see excalidraw-widget.js.LEGAL.txt for the bundled licences. Excalidraw's fonts
   are included under their own licences (OFL-1.1 / MIT).
+  Equations are typeset with MathJax 3.2.2 (mathjax-full), Copyright (c) 2009
+  The MathJax Consortium, Apache License 2.0; the licence text is in
+  mathjax.LICENSE.txt beside the bundle. It is loaded only when an equation is
+  typeset.

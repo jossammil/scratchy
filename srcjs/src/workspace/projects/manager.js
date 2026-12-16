@@ -21,6 +21,7 @@ import {
   tagAnnotation,
   adoptText,
   cloneScene,
+  mathHash,
 } from "../presentations/layout.js";
 
 const tick = () => new Promise(requestAnimationFrame);
@@ -107,10 +108,12 @@ export class ProjectManager {
       };
       const base = incoming?.board.id === boardId ? incoming.scene : old?.scene || emptyScene();
       const mermaidScenes = await this.resolveMermaid(n, base, { reflow });
+      const mathImages = await this.resolveMath(n, base);
       const scene = projectScene(project.id, n, base, {
         reflow,
         resources: project.resourceFiles,
         mermaidScenes,
+        mathImages,
       });
       nodes.push(node);
       scenes.push({
@@ -232,7 +235,7 @@ export class ProjectManager {
         scene = JSON.parse(json),
         parsed = parseMaster(source),
         heading = parsed.nodes.find((n) => n.id === node.id);
-      const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid"]);
+      const SOURCE_OWNED = new Set(["image", "unsupported", "table", "mermaid", "math"]);
       const blocksById = new Map((heading?.blocks || []).map((b) => [b.id, b]));
       const texts = scene.elements.filter((e) => e.type === "text" && !e.isDeleted),
         seen = new Set();
@@ -451,6 +454,28 @@ export class ProjectManager {
       await this.reconcile(result, v.scenes);
       return result;
     });
+  }
+  /** Typesets new or changed equation blocks on a node into SVG data URLs. */
+  async resolveMath(node, baseScene) {
+    const blocks = node.blocks.filter((b) => b.kind === "math");
+    if (!blocks.length || typeof this.w.S?.mathToSvg !== "function") return {};
+    const live = new Map(
+      (baseScene.elements || [])
+        .filter((e) => !e.isDeleted && binding(e)?.nodeId === node.id && binding(e)?.kind === "math")
+        .map((e) => [binding(e).blockId, e]),
+    );
+    const out = {};
+    for (const block of blocks) {
+      const prior = live.get(block.id);
+      if (prior && binding(prior).mathHash === mathHash(block.math) && baseScene.files?.[prior.fileId]) continue;
+      try {
+        const { svg, width, height } = await this.w.S.mathToSvg(block.math.tex, { display: block.math.display });
+        out[block.id] = { dataURL: this.w.S.svgDataURL(svg), width, height };
+      } catch (error) {
+        out[block.id] = { error: error.message || "Could not typeset this equation." };
+      }
+    }
+    return out;
   }
   /** Converts new or changed mermaid blocks on a node into Excalidraw scenes. */
   async resolveMermaid(node, baseScene, { reflow = false } = {}) {

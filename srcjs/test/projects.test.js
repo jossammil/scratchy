@@ -12,13 +12,16 @@ import {
   removeBlock,
   stripMarkers,
   reattachMarkers,
+  paragraphTex,
 } from "../src/workspace/projects/markdown.js";
 import {
   projectScene,
   binding,
   cloneScene,
   adoptText,
+  mathHash,
 } from "../src/workspace/presentations/layout.js";
+import { mathToSvg, mathToScene, svgDataURL } from "../src/core/math.js";
 import { toHex6, planSlideLayers } from "../src/workspace/presentations/export.js";
 import { buildQuartoSource } from "../src/workspace/presentations/quarto.js";
 import { emptyScene, packScene } from "../src/workspace/model.js";
@@ -289,4 +292,67 @@ test("PPTX helpers normalize colors and batch non-overlapping raster layers; Qua
   assert.match(qmd, /excalidraw-revealjs/);
   assert.match(qmd, /## Intro/);
   assert.match(qmd, /slides\/01-Intro\.svg/);
+});
+
+test("equations: $$ blocks and math paragraphs become math blocks; prices and lists stay text", () => {
+  const p = parseMaster(
+    "# T\n\n$$\nE=mc^2\n$$\n\nIt costs $5 and $10.\n\nArea is $\\pi r^2$ here.\n\n$$x^2$$\n\n- item $a$\n\n| a | b |\n|---|---|\n| $x$ | 2 |\n",
+    { assignIds: true },
+  );
+  assert.deepEqual(p.warnings, []);
+  const blocks = p.nodes[0].blocks;
+  assert.deepEqual(
+    blocks.map((b) => b.kind),
+    ["math", "paragraph", "math", "math", "list", "table"],
+  );
+  assert.deepEqual(blocks[0].math, { tex: "E=mc^2", display: true });
+  assert.equal(blocks[1].text, "It costs $5 and $10.");
+  assert.equal(blocks[2].math.display, false);
+  assert.match(blocks[2].math.tex, /^\\text\{Area is \}\{\\pi r\^2\}\\text\{ here\.\}$/);
+  assert.deepEqual(blocks[3].math, { tex: "x^2", display: true });
+  assert.equal(blocks[4].text, "• item $a$");
+  // Editing list text on the canvas keeps the inline math as written.
+  const node = p.nodes[0];
+  const edited = setBlockText(p.source, node.id, blocks[4].id, "• item $a$ and $b$");
+  assert.match(edited, /\* item \$a\$ and \$b\$/);
+  assert.match(edited, /\$\$\nE=mc\^2\n\$\$/);
+});
+
+test("paragraphTex escapes prose and wraps long paragraphs into array rows", () => {
+  const tree = parseMaster("# T\n\nA {b} 100% c_d $x$ " + "word ".repeat(30) + "\n").nodes[0].blocks[0];
+  assert.equal(tree.kind, "math");
+  assert.match(tree.math.tex, /^\\begin\{array\}\{l\}/);
+  assert.match(tree.math.tex, /\\\{b\\\} 100\\% c\\_d/);
+  assert.equal(paragraphTex({ type: "paragraph", children: [{ type: "text", value: "plain" }] }), "\\text{plain}");
+});
+
+test("equations typeset to self-contained SVG and land on slides, reused until the TeX changes", async () => {
+  const r = await mathToSvg("\\frac{a}{b}");
+  assert.ok(r.width > 0 && r.height > 0);
+  assert.match(r.svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="[\d.]+" height="[\d.]+"/);
+  assert.doesNotMatch(r.svg, /currentColor|<text|font-family/);
+  await assert.rejects(mathToSvg("\\frac{a}{"), /TeX error/);
+  const scene = await mathToScene("x^2", { display: false });
+  assert.equal(scene.elements[0].customData.scratchy.math.tex, "x^2");
+  assert.ok(scene.files[scene.elements[0].fileId].dataURL.startsWith("data:image/svg+xml;base64,"));
+
+  const parsed = parseMaster("# Slide\n\n$$\na+b\n$$\n", { assignIds: true });
+  const node = parsed.nodes[0],
+    block = node.blocks[0];
+  const mathImages = { [block.id]: { dataURL: svgDataURL(r.svg), width: 200, height: 80 } };
+  const first = projectScene("p1", node, emptyScene(), { mathImages });
+  const img = first.elements.find((e) => binding(e)?.kind === "math");
+  assert.equal(img.type, "image");
+  assert.equal(binding(img).mathHash, mathHash(block.math));
+  assert.equal(img.x, 640 - 100);
+  assert.ok(first.files[img.fileId]);
+  // Moved and resized by hand, then refreshed without new typesetting: kept as is.
+  const moved = { ...first, elements: first.elements.map((e) => (e.id === img.id ? { ...e, x: 300, width: 400, height: 160 } : e)) };
+  const again = projectScene("p1", node, moved, {});
+  const kept = again.elements.find((e) => e.id === img.id);
+  assert.deepEqual([kept.x, kept.width, kept.height], [300, 400, 160]);
+  // A TeX error falls back to the source text with the message.
+  const broken = parseMaster("# Slide\n\n$$\n\\frac{\n$$\n", { assignIds: true }).nodes[0];
+  const failed = projectScene("p1", broken, emptyScene(), { mathImages: { [broken.blocks[0].id]: { error: "TeX error: Missing close brace" } } });
+  assert.ok(failed.elements.some((e) => e.type === "text" && e.text.startsWith("[Equation error: TeX error")));
 });
