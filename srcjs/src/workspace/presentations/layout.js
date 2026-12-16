@@ -2,6 +2,10 @@
 // linked text and image elements that keep their positions across edits.
 import { emptyScene, uid } from "../model.js";
 import { isBoardLink } from "../links.js";
+import { diagramTag, diagramsIn, mergeDiagram } from "../../core/diagram/canvas.js";
+
+/** The diagram ID of a Mermaid block on a canvas. */
+export const blockDiagramId = (nodeId, blockId) => `md_${nodeId}_${blockId}`;
 export const SLIDE = { width: 1280, height: 720 };
 export const binding = (e) => e.customData?.scratchy?.markdown;
 const tagged = (e, metadata) => ({
@@ -159,9 +163,19 @@ export function projectScene(
   const generatedAll = new Map();
   // Chunk output is made by running code, not by the source: kept apart.
   const outputs = new Map();
+  // Shapes and arrows that joined a block's diagram on the canvas belong to it too.
+  const diagramPrefix = blockDiagramId(node.id, "");
+  const joined = (e) =>
+    !binding(e) && diagramTag(e)?.diagramId?.startsWith(diagramPrefix)
+      ? diagramTag(e).diagramId.slice(diagramPrefix.length)
+      : null;
   for (const e of live) {
     const b = binding(e);
-    if (b?.nodeId === node.id && b.role === "output") {
+    if (joined(e)) {
+      const blockId = joined(e);
+      if (!generatedAll.has(blockId)) generatedAll.set(blockId, []);
+      generatedAll.get(blockId).push(e);
+    } else if (b?.nodeId === node.id && b.role === "output") {
       if (!outputs.has(b.blockId)) outputs.set(b.blockId, []);
       outputs.get(b.blockId).push(e);
     } else if (b?.nodeId === node.id) {
@@ -180,6 +194,7 @@ export function projectScene(
   const elements = live.filter(
     (e) =>
       e.id !== frameId &&
+      !joined(e) &&
       (!binding(e) ||
         binding(e).nodeId !== node.id ||
         (binding(e).role === "annotation" && required.has(binding(e).blockId))),
@@ -502,59 +517,46 @@ export function projectScene(
     } else if (block.kind === "mermaid") {
       const priorGroup = generatedAll.get(block.id) || [];
       const hash = shortHash(block.text);
+      const diagramId = blockDiagramId(node.id, block.id);
+      const priorSource = diagramsIn(priorGroup).get(diagramId)?.source;
+      // Unchanged code, or code the drawing itself wrote: nothing to redraw.
       const reusable =
         !reflow &&
         priorGroup.length > 0 &&
-        priorGroup.every((e) => binding(e)?.mermaidHash === hash);
+        (priorSource !== undefined
+          ? priorSource === block.text
+          : priorGroup.every((e) => binding(e)?.mermaidHash === hash));
       const rendered = mermaidScenes[block.id];
+      const meta = {
+        projectId,
+        nodeId: node.id,
+        blockId: block.id,
+        kind: "mermaid",
+        mermaidHash: hash,
+        role: "generated",
+      };
       if (reusable) {
-        elements.push(...priorGroup);
+        elements.push(...priorGroup.map((e) => tagged(e, meta)));
         const maxBottom = Math.max(...priorGroup.map((e) => e.y + e.height));
         y = Math.max(y, maxBottom + 24);
       } else if (rendered?.elements?.length) {
-        const valid = rendered.elements.filter((e) => !e.isDeleted);
-        const minX = Math.min(...valid.map((e) => e.x));
-        const minY = Math.min(...valid.map((e) => e.y));
-        const maxX = Math.max(...valid.map((e) => e.x + (e.width || 0)));
-        const maxY = Math.max(...valid.map((e) => e.y + (e.height || 0)));
-        const originX = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.x)) : 64;
-        const originY = priorGroup.length && !reflow ? Math.min(...priorGroup.map((e) => e.y)) : y;
-        const dx = originX - minX;
-        const dy = originY - minY;
-        const groupId = `grp_${node.id}_${block.id}`;
-        const idMap = new Map(valid.map((e, idx) => [e.id, `md_${node.id}_${block.id}_${idx}`]));
+        // New code merges into the drawing by node: what was moved stays put.
+        const keep = reflow ? [] : priorGroup.filter((e) => diagramTag(e)?.diagramId === diagramId);
+        const origin =
+          priorGroup.length && !reflow
+            ? { x: Math.min(...priorGroup.map((e) => e.x)), y: Math.min(...priorGroup.map((e) => e.y)) }
+            : { x: 64, y };
         if (rendered.files) Object.assign(files, rendered.files);
-        for (const src of valid) {
-          const copy = {
-            ...structuredClone(src),
-            id: idMap.get(src.id),
-            x: src.x + dx,
-            y: src.y + dy,
-            frameId,
-            groupIds: [...new Set([...(src.groupIds || []), groupId])],
-            versionNonce: nonce(),
-            updated: Date.now(),
-          };
-          if (copy.containerId) copy.containerId = idMap.get(copy.containerId) || null;
-          if (copy.boundElements)
-            copy.boundElements = copy.boundElements
-              .map((b) => ({ ...b, id: idMap.get(b.id) }))
-              .filter((b) => b.id);
-          for (const key of ["startBinding", "endBinding"])
-            if (copy[key]?.elementId && idMap.has(copy[key].elementId))
-              copy[key] = { ...copy[key], elementId: idMap.get(copy[key].elementId) };
-          elements.push(
-            tagged(copy, {
-              projectId,
-              nodeId: node.id,
-              blockId: block.id,
-              kind: "mermaid",
-              mermaidHash: hash,
-              role: "generated",
-            }),
-          );
-        }
-        y = Math.max(y, originY + (maxY - minY) + 24);
+        const merged = mergeDiagram(keep, rendered.elements, {
+          origin,
+          frameId,
+          groupIds: [`grp_${node.id}_${block.id}`],
+        })
+          .filter((e) => !e.isDeleted)
+          .map((e) => tagged({ ...e, frameId }, meta));
+        elements.push(...merged);
+        const maxBottom = Math.max(...merged.map((e) => e.y + (e.height || 0)));
+        y = Math.max(y, maxBottom + 24);
       } else {
         const msg = rendered?.error
           ? `[Mermaid diagram error: ${rendered.error}]\n${block.text}`
