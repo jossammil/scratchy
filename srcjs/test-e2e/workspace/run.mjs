@@ -732,6 +732,131 @@ try {
     });
     expect(deck.title === "Assembled Deck" && deck.count === 2, JSON.stringify(deck));
   });
+  await check("board links: follow, back, breadcrumbs, detail boards, relink and restore", async () => {
+    const ids = await page.evaluate(async () => {
+      const w = window.scratchy.workspace;
+      const a = await w.createBoard(undefined, { title: "Link source" });
+      const b = await w.createBoard(undefined, { title: "Link target" });
+      await w.sessions.get(b.id).ctrl.add({
+        elements: [{ id: "target-shape", type: "rectangle", x: 900, y: 900, width: 80, height: 40 }],
+      });
+      await w.flush(w.sessions.get(b.id));
+      await w.switchTo(a.id);
+      const s = w.sessions.get(a.id);
+      await s.ctrl.add({
+        elements: [
+          { id: "to-b", type: "rectangle", x: 0, y: 0, width: 120, height: 60 },
+          { id: "to-gone", type: "rectangle", x: 200, y: 0, width: 120, height: 60 },
+        ],
+      });
+      await s.ctrl.setLink("to-b", `scratchy://board/${b.id}?element=target-shape`);
+      await s.ctrl.setLink("to-gone", "scratchy://board/no-such-board");
+      await w.flush(s);
+      return { a: a.id, b: b.id };
+    });
+    // Following a link opens the board at the shape; the trail leads back.
+    await page.evaluate(({ b }) => {
+      const w = window.scratchy.workspace,
+        s = w.active,
+        el = s.ctrl.api.getSceneElements().find((e) => e.id === "to-b");
+      return w.links.handle(el.link, el, s) && w.navigation;
+    }, ids);
+    await page.waitForFunction((b) => window.scratchy.workspace.activeId === b, ids.b);
+    await page.waitForFunction(() => window.scratchy.ctrl.api.getAppState().selectedElementIds["target-shape"]);
+    const crumbs = await page.locator(".project-breadcrumb li").allTextContents();
+    expect(crumbs.join("|") === "My sketches|Link source|Link target", crumbs.join("|"));
+    await page.keyboard.press("Alt+ArrowLeft");
+    await page.waitForFunction((a) => window.scratchy.workspace.activeId === a, ids.a);
+    // A detail board is named after the shape, linked from it, and leads back.
+    await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        s = w.active;
+      await s.ctrl.add({
+        elements: [{ id: "box", type: "rectangle", x: 0, y: 200, width: 160, height: 60 }],
+      });
+      await s.ctrl.add({
+        elements: [{ id: "box-label", type: "text", x: 10, y: 210, width: 140, height: 25, text: "Data pipeline", originalText: "Data pipeline", containerId: "box", fontSize: 20 }],
+      });
+      s.ctrl.api.updateScene({
+        elements: s.ctrl.api.getSceneElements().map((e) =>
+          e.id === "box" ? { ...e, boundElements: [{ type: "text", id: "box-label" }] } : e,
+        ),
+        appState: { selectedElementIds: { "box-label": true } },
+      });
+    });
+    await page.locator(".project-bar button", { hasText: "Detail board" }).click();
+    await page.waitForFunction(
+      (a) => window.scratchy.workspace.activeId !== a && window.scratchy.workspace.active?.board.title === "Data pipeline",
+      ids.a,
+    );
+    const detail = await page.evaluate(() => window.scratchy.workspace.activeId);
+    const linked = await page.evaluate(
+      async ({ a }) => (await window.scratchy.workspace.store.board(a)).scene.elements.find((e) => e.id === "box").link,
+      ids,
+    );
+    expect(linked === `scratchy://board/${detail}`, `detail link ${linked}`);
+    await page.locator(".project-breadcrumb .crumb", { hasText: "Link source" }).click();
+    await page.waitForFunction((a) => window.scratchy.workspace.activeId === a, ids.a);
+    // Opened directly, a detail board's breadcrumb comes from its parent.
+    await page.evaluate((d) => {
+      const w = window.scratchy.workspace;
+      w.links.trail = [];
+      return w.switchTo(d);
+    }, detail);
+    const parentCrumbs = await page.locator(".project-breadcrumb li").allTextContents();
+    expect(parentCrumbs.join("|") === "My sketches|Link source|Data pipeline", parentCrumbs.join("|"));
+    // A link to a missing board offers to relink it.
+    await page.evaluate((a) => window.scratchy.workspace.switchTo(a), ids.a);
+    await page.evaluate(() => {
+      const w = window.scratchy.workspace,
+        s = w.active,
+        el = s.ctrl.api.getSceneElements().find((e) => e.id === "to-gone");
+      w.links.handle(el.link, el, s);
+    });
+    await page.locator("dialog.project-dialog[open]", { hasText: "Linked board not found" }).waitFor();
+    await page.locator("dialog.project-dialog[open] button", { hasText: "Link to another board" }).click();
+    await page.locator("#ws-palette[open]").waitFor();
+    await page.locator("#ws-palette-input").fill("Link target");
+    await page.locator("#ws-palette-input").press("Enter");
+    await page.waitForFunction(
+      (b) => window.scratchy.ctrl.api.getSceneElements().find((e) => e.id === "to-gone")?.link === `scratchy://board/${b}`,
+      ids.b,
+    );
+    // Restoring a backup whose boards collide with changed ones re-keys them; links follow.
+    const restored = await page.evaluate(async ({ a, b }) => {
+      const w = window.scratchy.workspace;
+      await w.flushAll();
+      const data = await w.store.dump();
+      for (const id of [a, b]) {
+        const s = w.sessions.get(id) || (await w.ensureSession(id));
+        await s.ctrl.add({ elements: [{ id: `changed-${id}`, type: "ellipse", x: 500, y: 500, width: 20, height: 20 }] });
+        await w.flush(s);
+      }
+      const result = await w.store.importArchive(data);
+      const newA = result.boardIds[a],
+        newB = result.boardIds[b],
+        copy = await w.store.board(newA);
+      // The same archive again adds nothing, and a backup of the result validates.
+      const repeat = await w.store.importArchive(data);
+      await w.refresh();
+      const roundTrip = await w.restoreBackup(await w.backup());
+      return {
+        moved: newA !== a && newB !== b,
+        link: copy.scene.elements.find((e) => e.id === "to-b").link,
+        newB,
+        repeatAdded: repeat.added,
+        roundTripAdded: roundTrip.added,
+      };
+    }, ids);
+    expect(restored.repeatAdded === 0, `repeat import added ${restored.repeatAdded}`);
+    expect(restored.roundTripAdded === 0, `backup round trip added ${restored.roundTripAdded}`);
+    expect(restored.moved, "restore did not re-key the changed boards");
+    expect(
+      restored.link === `scratchy://board/${restored.newB}?element=target-shape`,
+      `restored link ${restored.link}`,
+    );
+    await page.evaluate(() => window.scratchy.workspace.refresh());
+  });
   await check("no browser page errors", async () => expect(errors.length === 0, errors.join("\n")));
 } finally {
   await browser.close();

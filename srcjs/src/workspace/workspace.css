@@ -429,6 +429,45 @@
   font-size: 12px;
   padding: 4px 8px;
 }
+.project-breadcrumb ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+.project-breadcrumb li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.project-breadcrumb li + li::before {
+  content: "/";
+  padding: 0 6px;
+  opacity: 0.5;
+}
+.project-breadcrumb li > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-bar .project-breadcrumb .crumb {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-bar .project-breadcrumb .crumb:hover {
+  color: var(--color-primary, #6965db);
+}
+.project-breadcrumb .crumb-current {
+  font-weight: 600;
+}
 .master-document {
   position: absolute;
   inset: 40px 0 0;

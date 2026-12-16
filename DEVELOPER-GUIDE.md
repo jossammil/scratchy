@@ -174,7 +174,11 @@ has the details; `dev/multi-board/roadmap.md` the next steps.
 Additive mount options: `initialViewport: { scrollX, scrollY, zoom }` skips the
 initial fit; `onStateChange({ elements, appState, files })` observes upstream
 changes before the legacy element-version filter; `onLibraryChange(items)`
-persists libraries in hosts that opt in. `controller.set({ name })` rerenders
+persists libraries in hosts that opt in; `onLinkOpen(link, { element, event,
+ctrl })` sees links opened on the canvas and returns `true` when it handled one.
+`scratchy://board/<id>` links never open a browser window, with or without a
+handler. `controller.focusElement(id)` selects and scrolls to an element, and
+`controller.setLink(id, link)` sets or clears one. `controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The
 existing `onChange` and R/Shiny contracts are unchanged. `window.scratchy.ctrl`

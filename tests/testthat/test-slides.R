@@ -91,3 +91,39 @@ test_that("read_scratchy_project() reads project folders and ZIPs into exc_pptx(
   doc <- officer::read_pptx(pptx_file)
   expect_equal(length(doc), 1)
 })
+
+test_that("read_scratchy_project() lists links between boards", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "boards"))
+  overview <- exc_scene(exc_rect(20, 20, 120, 60, label = "Details", id = "shape1"),
+                        exc_rect(200, 20, 120, 60, label = "Elsewhere", id = "shape2"))
+  overview$elements[[1]]$link <- "scratchy://board/board-b?element=target9"
+  overview$elements[[3]]$link <- "scratchy://board/not-here"
+  detail <- exc_scene(exc_ellipse(20, 20, 120, 60, label = "Inside", id = "target9"))
+  write_excalidraw(overview, file.path(dir, "boards", "board-a.excalidraw"))
+  write_excalidraw(detail, file.path(dir, "boards", "board-b.excalidraw"))
+  manifest <- list(
+    paths = list(),
+    data = list(
+      projects = list(list(
+        id = "p1", title = "Linked", managed = TRUE,
+        nodes = list(
+          list(id = "n1", title = "Overview", level = 1, boardId = "board-a"),
+          list(id = "n2", title = "Detail", level = 2, parentId = "n1", boardId = "board-b")
+        )
+      )),
+      documents = list(list(id = "p1", source = "# Overview\n\n## Detail\n"))
+    )
+  )
+  jsonlite::write_json(manifest, file.path(dir, "manifest.json"), auto_unbox = TRUE)
+
+  proj <- read_scratchy_project(dir)
+  expect_equal(vapply(proj$slides, `[[`, "", "board_id"), c("board-a", "board-b"))
+  links <- proj$links
+  expect_equal(nrow(links), 2)
+  expect_equal(links$from, c("n1", "n1"))
+  expect_equal(links$board, c("board-b", "not-here"))
+  expect_equal(links$to, c("n2", NA))
+  expect_equal(links$target_element, c("target9", NA))
+  expect_equal(links$element[1], "shape1")
+})

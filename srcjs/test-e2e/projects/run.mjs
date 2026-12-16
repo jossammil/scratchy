@@ -936,6 +936,47 @@ try {
       window.scratchy.workspace.runner.local = null;
     });
   });
+  await check("detail boards in a project become sub-headings, linked and kept on re-layout", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        { project } = await w.projects.manager.create(
+          "Linked deck",
+          "---\ntitle: Linked deck\n---\n# Overview\n\nIngest, model, report.\n\n# Appendix\n",
+        );
+      await w.switchTo(project.nodes[0].boardId);
+      const s = w.active,
+        text = s.ctrl.api
+          .getSceneElements()
+          .find((e) => e.customData?.scratchy?.markdown?.kind === "paragraph");
+      s.ctrl.api.updateScene({ appState: { selectedElementIds: { [text.id]: true } } });
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
+      const detail = await w.links.createDetail(s);
+      const source = (await w.store.project(project.id)).source;
+      const crumbs = [...document.querySelectorAll(".project-breadcrumb li")].map((li) => li.textContent);
+      await w.links.back();
+      // Applying the source again keeps the canvas-made link on the generated text.
+      await w.projects.manager.apply(project.id, source.replace("Ingest", "Load"));
+      await new Promise((r) => setTimeout(r, 300));
+      const after = w.active.ctrl.api.getSceneElements().find((e) => e.id === text.id);
+      return {
+        title: detail.title,
+        parent: detail.parentLink,
+        source,
+        crumbs,
+        link: after.link,
+        changed: after.originalText,
+        detailId: detail.id,
+        textId: text.id,
+        overview: project.nodes[0].boardId,
+      };
+    });
+    expect(r.title === "Ingest, model, report.", r.title);
+    expect(/# Overview[\s\S]*## Ingest, model, report\.[\s\S]*# Appendix/.test(r.source), r.source);
+    expect(r.parent?.boardId === r.overview && r.parent?.elementId === r.textId, JSON.stringify(r.parent));
+    expect(r.crumbs.join("|") === "Linked deck|Overview|Ingest, model, report.", r.crumbs.join("|"));
+    expect(r.link === `scratchy://board/${r.detailId}`, `link after re-layout: ${r.link}`);
+    expect(r.changed === "Load, model, report.", r.changed);
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

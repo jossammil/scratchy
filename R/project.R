@@ -8,9 +8,14 @@
 #'
 #' @param path Path to a portable project `.zip` archive or a directory
 #'   containing `project.md` and `canvases/`.
-#' @return An object of class `scratchy_project` with `title`, `markdown` and
-#'   `slides` (a list of slides, each with `id`, `title`, `level`, `include`
-#'   and `scene`).
+#' @return An object of class `scratchy_project` with `title`, `markdown`,
+#'   `slides` (a list of slides, each with `id`, `title`, `level`, `include`,
+#'   `board_id` and `scene`) and `links`: a data frame with one row per shape
+#'   that links to another board (`from` slide, `element`, target `board`, the
+#'   target slide `to` when it is in this project, and `target_element`).
+#'   Board links look like `scratchy://board/<board id>` and are made in the
+#'   workspace with "Link to board" or "Detail board". `board_id` is `NA` for a
+#'   project folder without a manifest.
 #' @export
 read_scratchy_project <- function(path) {
   if (!is.character(path) || length(path) != 1 || !nzchar(path)) {
@@ -55,11 +60,13 @@ read_scratchy_project <- function(path) {
         title = node$title %||% "Untitled",
         level = as.integer(node$level %||% 1L),
         include = !isFALSE(node$include),
+        board_id = node$boardId %||% NA_character_,
         scene = scene
       )
     })
     return(structure(
-      list(title = proj$title %||% "Untitled project", markdown = markdown, slides = slides),
+      list(title = proj$title %||% "Untitled project", markdown = markdown, slides = slides,
+           links = project_links(slides)),
       class = "scratchy_project"
     ))
   }
@@ -110,6 +117,7 @@ parse_project_dir <- function(work_dir, markdown) {
         title = trimws(hparts[3]),
         level = nchar(hparts[2]),
         include = !("excluded" %in% pending_flags),
+        board_id = NA_character_,
         scene = scene
       )
       pending_id <- NULL
@@ -117,9 +125,36 @@ parse_project_dir <- function(work_dir, markdown) {
     }
   }
   structure(
-    list(title = title, markdown = markdown, slides = slides),
+    list(title = title, markdown = markdown, slides = slides, links = project_links(slides)),
     class = "scratchy_project"
   )
+}
+
+# Shapes that link to other boards (scratchy://board/<id>?element=<id>).
+project_links <- function(slides) {
+  board_ids <- vapply(slides, function(s) s$board_id %||% NA_character_, character(1))
+  pattern <- "^scratchy://board/([A-Za-z0-9_-]+)/?(?:\\?element=([A-Za-z0-9_-]+))?$"
+  rows <- list()
+  for (s in slides) {
+    for (e in s$scene$elements) {
+      link <- e$link
+      if (isTRUE(e$isDeleted) || !is.character(link) || length(link) != 1) next
+      m <- regmatches(link, regexec(pattern, link, perl = TRUE))[[1]]
+      if (length(m) < 2) next
+      hit <- which(board_ids == m[2])
+      rows[[length(rows) + 1L]] <- data.frame(
+        from = s$id,
+        element = e$id %||% NA_character_,
+        board = m[2],
+        to = if (length(hit)) slides[[hit[1]]]$id else NA_character_,
+        target_element = if (length(m) >= 3 && nzchar(m[3])) m[3] else NA_character_,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (length(rows)) return(do.call(rbind, rows))
+  data.frame(from = character(), element = character(), board = character(),
+             to = character(), target_element = character(), stringsAsFactors = FALSE)
 }
 
 #' @export
@@ -127,7 +162,8 @@ print.scratchy_project <- function(x, ...) {
   inc <- sum(vapply(x$slides, function(s) isTRUE(s$include), logical(1)))
   cli::cli_inform(c(
     "{.cls scratchy_project} {.val {x$title}}",
-    "*" = "{length(x$slides)} canvas{?es} ({inc} included in slides)"
+    "*" = "{length(x$slides)} canvas{?es} ({inc} included in slides)",
+    if (NROW(x$links)) c("*" = "{NROW(x$links)} link{?s} between boards")
   ))
   invisible(x)
 }

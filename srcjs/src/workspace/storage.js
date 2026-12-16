@@ -10,6 +10,7 @@ import {
   TRASH_RETENTION,
   validFolderMove,
 } from "./model.js";
+import { remapSceneLinks, remapParent } from "./links.js";
 
 const TABLES = [
   "boards",
@@ -125,15 +126,44 @@ export async function openWorkspace({
     );
     return unpackScene(record, assets);
   }
+  // Recomputes the fingerprints of a record whose scene was rewritten (for a
+  // project version, of each board in it), unless it changed meanwhile.
+  async function refingerprint(table, id) {
+    const before = await read([table, "assets"], async (t) => {
+      const record = await t.get(table, id);
+      if (!record) return null;
+      const list = table === "projectVersions" ? record.boards : [record];
+      return { list, scenes: await Promise.all(list.map((r) => hydrate(t, r))) };
+    });
+    if (!before) return;
+    const prints = [];
+    for (const scene of before.scenes) prints.push((await packScene(scene)).fingerprint);
+    await run([table], "readwrite", async (t) => {
+      const record = await t.get(table, id);
+      if (!record) return;
+      const list = table === "projectVersions" ? record.boards : [record];
+      if (JSON.stringify(list.map((r) => r.scene)) !== JSON.stringify(before.list.map((r) => r.scene)))
+        return;
+      list.forEach((r, i) => (r.fingerprint = prints[i]));
+      await t.put(table, record);
+    });
+  }
   async function putAssets(t, packed) {
     for (const asset of packed.assets) await t.put("assets", asset);
   }
+  // importedFingerprint is the archive's fingerprint for a restored board whose
+  // links were rewritten; it lets a repeat import recognise the board until it
+  // is next edited.
   const recordFor = (packed) => ({
     scene: packed.scene,
     fileRefs: packed.fileRefs,
     fingerprint: packed.fingerprint,
     labels: packed.labels,
+    importedFingerprint: null,
   });
+  const sameContent = (stored, incoming) =>
+    stored.fingerprint === incoming.fingerprint ||
+    (Boolean(stored.importedFingerprint) && stored.importedFingerprint === incoming.fingerprint);
   function makeBoard(
     packed,
     { title = "Untitled", fileName = `${title}.excalidraw`, folderId = null, id = uid() } = {},
@@ -674,7 +704,8 @@ export async function openWorkspace({
       });
     },
     async importArchive(data) {
-      return write(async (t) => {
+      const relinked = [];
+      const result = await write(async (t) => {
         const existing = new Map((await t.all("boards")).map((b) => [b.id, b]));
         const fresh =
           existing.size === 1 &&
@@ -713,7 +744,7 @@ export async function openWorkspace({
                 const oldNode = old.nodes.find((x) => x.id === n.id),
                   incoming = data.boards.find((b) => b.id === n.boardId),
                   current = existing.get(oldNode?.boardId);
-                return current && incoming && current.fingerprint === incoming.fingerprint;
+                return current && incoming && sameContent(current, incoming);
               }),
           );
           const target = same?.id || (existingProjects.some((x) => x.id === p.id) ? uid() : p.id);
@@ -728,10 +759,10 @@ export async function openWorkspace({
                   (old) =>
                     old.projectId === same.id &&
                     (old.id === b.id || old.importedFromId === b.id) &&
-                    old.fingerprint === b.fingerprint &&
+                    sameContent(old, b) &&
                     Boolean(old.deletedAt) === Boolean(b.deletedAt),
                 ));
-            if (old && old.fingerprint === b.fingerprint) {
+            if (old && sameContent(old, b)) {
               boardIds.set(b.id, old.id);
               unchanged.add(b.id);
               skipped++;
@@ -755,7 +786,7 @@ export async function openWorkspace({
           const old = [...existing.values()].find(
             (x) =>
               (x.id === b.id || x.importedFromId === b.id) &&
-              x.fingerprint === b.fingerprint &&
+              sameContent(x, b) &&
               Boolean(x.deletedAt) === Boolean(b.deletedAt),
           );
           if (old) {
@@ -782,8 +813,15 @@ export async function openWorkspace({
             old = existing.get(b.id),
             managed = projectIds.has(b.projectId);
           if (unchanged.has(b.id)) continue;
+          // Links follow boards that were given new IDs. Changed scenes get their
+          // fingerprints recomputed after this transaction.
+          const scene = remapSceneLinks(b.scene, boardIds);
+          if (scene !== b.scene) relinked.push(["boards", id]);
           await t.put("boards", {
             ...b,
+            scene,
+            ...(scene !== b.scene ? { importedFingerprint: b.fingerprint } : {}),
+            ...(b.parentLink ? { parentLink: remapParent(b.parentLink, boardIds) } : {}),
             id,
             projectId: projectIds.get(b.projectId) || "my-sketches",
             importedFromId: id !== b.id ? b.id : b.importedFromId,
@@ -814,9 +852,17 @@ export async function openWorkspace({
               nodes: v.project.nodes.map((n) => ({ ...n, boardId: boardIds.get(n.boardId) })),
             },
             document: v.document && { ...v.document, id: projectId },
-            boards: v.boards.map((b) => ({ ...b, id: boardIds.get(b.id), projectId })),
+            boards: v.boards.map((b) => ({
+              ...b,
+              id: boardIds.get(b.id),
+              projectId,
+              scene: remapSceneLinks(b.scene, boardIds),
+              ...(b.parentLink ? { parentLink: remapParent(b.parentLink, boardIds) } : {}),
+            })),
           };
           if (!versionKeys.has(versionKey(copy))) {
+            if (copy.boards.some((b, i) => b.scene !== v.boards[i].scene))
+              relinked.push(["projectVersions", copy.id]);
             await t.put("projectVersions", copy);
             versionKeys.add(versionKey(copy));
           }
@@ -833,7 +879,10 @@ export async function openWorkspace({
           const boardId = boardIds.get(r.boardId),
             signature = `${boardId}:${r.fingerprint}`;
           if (!signatures.has(signature)) {
-            await t.put("revisions", { ...r, id: uid(), boardId });
+            const id = uid(),
+              scene = remapSceneLinks(r.scene, boardIds);
+            if (scene !== r.scene) relinked.push(["revisions", id]);
+            await t.put("revisions", { ...r, id, boardId, scene });
             signatures.add(signature);
           }
         }
@@ -885,6 +934,8 @@ export async function openWorkspace({
         await gc(t);
         return { added, skipped, fresh, boardIds: Object.fromEntries(boardIds) };
       });
+      for (const [table, id] of relinked) await refingerprint(table, id);
+      return result;
     },
   };
   await write(async (t) => {

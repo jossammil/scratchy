@@ -15,6 +15,7 @@ import { ProjectUI } from "./projects/ui.js";
 import { CommandPalette } from "./palette.js";
 import { FolderMirror } from "./mirror.js";
 import { ChunkRunner } from "./runtime/runner.js";
+import { BoardLinks } from "./navigator.js";
 import { el, html, askText } from "./dom.js";
 
 const button = (text, action, label = text) => {
@@ -228,6 +229,7 @@ class Workspace {
     this.palette = new CommandPalette(this);
     this.mirror = new FolderMirror(this);
     this.runner = new ChunkRunner(this);
+    this.links = new BoardLinks(this);
   }
   focusedBoardId() {
     return this.splitId && this.focusedPane === "secondary" ? this.splitId : this.activeId;
@@ -276,6 +278,7 @@ class Workspace {
     else this.render();
     if (this.state.activeDocument && this.projects.sourceTabs.includes(this.state.activeDocument))
       await this.projects.showMaster(this.state.activeDocument);
+    await this.links.openHash();
     await this.persistLayout();
     this.installFileHandler();
     return this;
@@ -426,8 +429,15 @@ class Workspace {
         },
         { label: "About scratchy", onSelect: () => document.getElementById("about").showModal() },
       ],
+      onLinkOpen: (link, { element }) => this.links.handle(link, element, s),
       onStateChange: ({ appState }) => {
         if (s.initializing || s.suppress) return;
+        // The project bar offers link actions for a selected shape.
+        const selection = Object.keys(appState.selectedElementIds || {}).join();
+        if (selection !== s.selection) {
+          s.selection = selection;
+          if (this.active === s) this.projects.renderBar();
+        }
         clearTimeout(s.timer);
         s.timer = setTimeout(() => this.run(() => this.flush(s)), 300);
         if (this.active === s && appState.theme && appState.theme !== this.theme) {

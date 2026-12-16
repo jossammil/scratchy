@@ -50,6 +50,7 @@ function Editor({ opts, ctrl, onApi, onChange }) {
         excalidrawAPI={(api) => api && onApi(api)}
         onChange={onChange}
         onLibraryChange={opts.onLibraryChange}
+        onLinkOpen={(element, event) => openLink(opts, ctrl, element, event)}
         handleKeyboardGlobally={false}
         viewModeEnabled={opts.mode === "view"}
         langCode={opts.langCode}
@@ -74,6 +75,15 @@ function Editor({ opts, ctrl, onApi, onChange }) {
   );
 }
 
+// scratchy:// links mean nothing to a browser, so they never open a window. The
+// host's onLinkOpen(link, { element, event }) returns true when it handled a link.
+const SCRATCHY_LINK = /^scratchy:\/\//i;
+function openLink(opts, ctrl, element, event) {
+  const link = element.link || "";
+  const handled = opts.onLinkOpen?.(link, { element, event: event.detail?.nativeEvent, ctrl });
+  if (handled === true || SCRATCHY_LINK.test(link)) event.preventDefault();
+}
+
 // Host items for the main menu, given as plain objects so callers need no React.
 function menuItems(items, ctrl) {
   if (!items) return null;
@@ -92,6 +102,9 @@ const mounted = new WeakMap();
  *         initialViewport: { scrollX, scrollY, zoom } (otherwise fit on load),
  *         onStateChange({ elements, appState, files }) (unfiltered observation),
  *         onLibraryChange(items),
+ *         onLinkOpen(link, { element, event, ctrl }): called when an element's link is
+ *               opened; return true to stop the browser opening it. scratchy://
+ *               links (links between boards) never open a browser window,
  *         extras: true or { stickers: URL of the sticker libraries, download(name, blob, info),
  *                 fileName() } for the scratchy sidebar,
  *         menu: [{ label, onSelect(ctrl), shortcut } | { separator: true }]: items at
@@ -226,6 +239,31 @@ export function mount(el, opts = {}) {
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
       return next;
+    }),
+    /** Scrolls to an element and selects it. Returns false if it is not in the drawing. */
+    focusElement: when((id) => {
+      const target = api.getSceneElements().find((e) => e.id === id);
+      if (!target) return false;
+      api.updateScene({ appState: { selectedElementIds: { [id]: true } } });
+      api.scrollToContent([target], { fitToContent: false, animate: true });
+      return true;
+    }),
+    /** Sets or clears (null) the link on element `id`. */
+    setLink: when((id, link) => {
+      let found = false;
+      const elements = api.getSceneElements().map((e) => {
+        if (e.id !== id) return e;
+        found = true;
+        return {
+          ...e,
+          link: link || null,
+          version: e.version + 1,
+          versionNonce: Math.floor(Math.random() * 2 ** 31),
+          updated: Date.now(),
+        };
+      });
+      if (!found) throw new Error("That element is no longer in the drawing.");
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     }),
     /** Call after the editor's element moved or was resized while hidden. */
     refresh() { api?.refresh(); },

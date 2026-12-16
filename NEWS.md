@@ -1,5 +1,15 @@
 # scratchy (development version)
 
+## Linked boards
+
+* Select a shape and choose **Link to board…** in the project bar (or the command palette) to link it to another board. Clicking the shape's link icon opens that board, scrolled to the linked shape if the link names one. Links use board IDs (`scratchy://board/<id>`), so renaming or moving a board doesn't break them.
+* **＋ Detail board** makes a new board named after the selected shape and links the shape to it. In a Markdown project the new board is a canvas under the current heading; elsewhere it goes in the same folder.
+* The project bar shows a clickable breadcrumb trail: the boards you followed links through, or a detail board's parents, or a canvas's headings. **← Back** and Alt+← return along followed links.
+* A link to a board that is in Trash or not in the workspace offers to restore it, link to another board, or remove the link.
+* Restoring a backup, duplicating a project or canvas section, and recovering a project after a conflict all give boards new IDs; links among the copied boards now follow them. Board links written in Markdown (`[Details](scratchy://board/<id>)`) apply to the text, and links added on the canvas to generated text are kept when the source is applied again.
+* `#board=<id>` in the page address opens that board, for bookmarks within one browser.
+* `read_scratchy_project()` returns each slide's `board_id` and a `links` data frame of the links between boards.
+
 ## R and Quarto code chunks
 
 * In Markdown projects, Quarto-style ```` ```{r} ```` chunks are runnable; plain ```` ```r ```` code stays as it was. Chunks never run on their own: use **▶ Run R** in the project bar, or **Run R chunks on this canvas** in the command palette.

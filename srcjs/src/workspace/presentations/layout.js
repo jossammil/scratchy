@@ -1,6 +1,7 @@
 // How a Markdown heading becomes a canvas: a 1280 x 720 slide frame plus
 // linked text and image elements that keep their positions across edits.
 import { emptyScene, uid } from "../model.js";
+import { isBoardLink } from "../links.js";
 export const SLIDE = { width: 1280, height: 720 };
 export const binding = (e) => e.customData?.scratchy?.markdown;
 const tagged = (e, metadata) => ({
@@ -564,9 +565,12 @@ export function projectScene(
     } else {
       const e = text(block.id, block.text, block.kind, y);
       const singleLink =
-        block.links?.length === 1 && /^https?:\/\//i.test(block.links[0]) ? block.links[0] : null;
+        block.links?.length === 1 && (/^https?:\/\//i.test(block.links[0]) || isBoardLink(block.links[0]))
+          ? block.links[0]
+          : null;
+      // A board link added on the canvas stays until the Markdown gives the block a link.
       if (singleLink) e.link = singleLink;
-      else if (binding(e).role === "generated") e.link = null;
+      else if (binding(e).role === "generated" && !isBoardLink(e.link)) e.link = null;
       if (binding(e).role !== "annotation") y = Math.max(y, e.y + e.height + 24);
     }
   }
