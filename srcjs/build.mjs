@@ -3,6 +3,26 @@
 import * as esbuild from "esbuild";
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
+// mermaid-to-excalidraw 2.2.2 finds a subgraph's SVG group by its bare ID, but
+// newer Mermaid 11 releases prefix cluster IDs with the diagram's SVG ID, so
+// every flowchart with a subgraph fell back to a flat image. Try the prefixed
+// ID too. Remove this when a converter release looks clusters up like nodes.
+const subgraphIds = {
+  name: "mermaid-subgraph-ids",
+  setup(build) {
+    build.onLoad({ filter: /mermaid-to-excalidraw[\\/]dist[\\/]parser[\\/]flowchart\.js$/ }, (args) => {
+      const src = readFileSync(args.path, "utf8");
+      const lookup = "containerEl.querySelector(`[id='${data.id}']`)";
+      if (!src.includes(lookup))
+        throw new Error("mermaid-to-excalidraw's subgraph lookup changed: check the mermaid-subgraph-ids fix in build.mjs");
+      return {
+        contents: src.replace(lookup, "(" + lookup + " || containerEl.querySelector(`[id$='-${data.id}']`))"),
+        loader: "js",
+      };
+    });
+  },
+};
+
 // One version for the R package and the bundle: DESCRIPTION's.
 const version = readFileSync("../DESCRIPTION", "utf8").match(/^Version:\s*(\S+)/m)[1];
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
@@ -36,6 +56,7 @@ await esbuild.build({
   loader: { ".woff2": "file", ".ttf": "file", ".png": "file", ".svg": "file" },
   legalComments: "external",
   logLevel: "info",
+  plugins: [subgraphIds],
 });
 
 // Open Peeps generator for the native renderer (runs in R's V8).

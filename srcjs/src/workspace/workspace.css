@@ -772,7 +772,8 @@
   gap: 5px;
   margin-top: 8px;
 }
-.master-insert-bar button {
+.master-insert-bar button,
+.master-insert-bar select {
   font-size: 12px;
   padding: 3px 8px;
 }

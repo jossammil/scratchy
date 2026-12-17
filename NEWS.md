@@ -1,5 +1,13 @@
 # scratchy (development version)
 
+## Diagram templates
+
+* A new **Templates** sidebar tab adds ready-made diagrams: a linear process, a cycle, swimlanes, a decision tree, a timeline, an org chart and a table. All but the table are Mermaid flowcharts, so they can be edited on the canvas or as code in the **Mermaid** tab.
+* A cycle keeps its steps on a circle and swimlanes keep each step in its lane, also when steps are added or removed in the code. Any flowchart can ask for these layouts with a comment line, `%% scratchy-layout: cycle` or `%% scratchy-layout: lanes`, which Mermaid ignores.
+* **Save selection** keeps the selected shapes as your own template, stored in the library (and, in the workspace, shared by every board). Adding one makes a fresh copy; a flowchart in it becomes a new diagram with its own code.
+* In Markdown projects, the **Template…** menu in the source editor's insert bar adds a template as a ` ```mermaid ` block or a table.
+* Flowcharts with subgraphs are drawn as shapes again. Newer Mermaid releases renamed the SVG elements that Excalidraw's converter looks for, so every flowchart with a `subgraph` had come out as a flat image.
+
 ## Flowchart steps
 
 * The **Mermaid** sidebar tab has a palette of flowchart shapes: process, decision, start/end, data, database, subroutine and connector. Click one to add it after the selected step, or to start a new flowchart; drag one onto a step to connect it after that step, or onto empty canvas to add it to the flowchart.

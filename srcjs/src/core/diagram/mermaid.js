@@ -5,6 +5,7 @@ import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { parseFlowchart } from "./flowchart.js";
 import { withTag, mergeDiagram, diagramTag } from "./canvas.js";
 import { diagramType } from "./sync.js";
+import { arrange, layoutHint } from "./arrange.js";
 
 const newId = () =>
   (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^\w]/g, "").slice(0, 20);
@@ -69,7 +70,7 @@ export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fon
       if (s.end?.id && rename.has(s.end.id)) s.end = { ...s.end, id: rename.get(s.end.id) };
     }
   const converted = convertToExcalidrawElements(skeleton, { regenerateIds: false });
-  const elements = converted.map((e) => {
+  const tagged = converted.map((e) => {
     let m = meta.get(e.id);
     if (!m && e.containerId) {
       const c = meta.get(e.containerId);
@@ -86,6 +87,8 @@ export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fon
       rev: 0,
     });
   });
+  const hint = model && layoutHint(code);
+  const elements = hint ? arrange(tagged, hint, model) : tagged;
   return { elements, files: files || {}, type, twoWay: Boolean(model) };
 }
 
@@ -96,7 +99,24 @@ export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fon
 export async function codeToCanvas(elements, diagramId, code, { fontSize = 20, origin, decorate, frameId, groupIds } = {}) {
   const fresh = await diagramFromMermaid(code, { diagramId, fontSize });
   const existing = elements.filter((e) => !e.isDeleted && diagramTag(e)?.diagramId === diagramId);
-  const merged = mergeDiagram(existing, fresh.elements, { origin, decorate, frameId, groupIds });
+  let merged = mergeDiagram(existing, fresh.elements, { origin, decorate, frameId, groupIds });
+  // A cycle or lanes diagram that gains or loses a step is laid out again, so it stays a circle or in its lanes.
+  const hint = layoutHint(code);
+  if (hint && existing.length) {
+    const keys = (list) => new Set(list.filter((e) => !e.isDeleted && diagramTag(e)?.role === "node").map((e) => diagramTag(e).key));
+    const before = keys(existing),
+      after = keys(merged);
+    if (before.size !== after.size || [...after].some((k) => !before.has(k))) {
+      let model = null;
+      try {
+        model = parseFlowchart(code);
+      } catch {
+        model = null;
+      }
+      const placed = new Map(arrange(merged.filter((e) => !e.isDeleted), hint, model).map((e) => [e.id, e]));
+      merged = merged.map((e) => placed.get(e.id) || e);
+    }
+  }
   const byId = new Map(merged.map((e) => [e.id, e]));
   const out = elements.map((e) => byId.get(e.id) || e);
   const seen = new Set(elements.map((e) => e.id));
