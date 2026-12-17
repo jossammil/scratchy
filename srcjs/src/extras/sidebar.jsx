@@ -421,11 +421,13 @@ function Mermaid({ ctrl }) {
           ? twoWay
             ? target.type === "mindmap"
               ? "Editing the selected mind map. Changes to the code redraw it. On the canvas, edit a topic's text, drag a topic past its siblings to reorder, connect a topic to a new parent to move it, add subtopics with the + buttons or by connecting a new shape, or delete topics (their subtopics move up): the code follows."
+              : target.type === "class" || target.type === "er" || target.type === "state"
+              ? `Editing the selected ${{ class: "class diagram", er: "data model", state: "state diagram" }[target.type]}. Changes to the code redraw it, keeping what you moved. On the canvas, edit a box's text (${{ class: "the name, then one member a line", er: "the name, then one attribute a line", state: "its description" }[target.type]}), change an arrow's ${target.type === "state" ? "label" : "ends or line style to change the relationship"}, add ${{ class: "classes", er: "entities", state: "states" }[target.type]} with the + buttons or by connecting a new shape, or delete parts: the code follows.`
               : target.type === "sequence"
               ? "Editing the selected sequence diagram. Changes to the code redraw it. On the canvas, drag a participant sideways or a message, note or block up or down to reorder, edit labels, draw an arrow between two lifelines to add a message, or delete parts: the code follows."
               : "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
             : "Editing the selected diagram. Changes to the code redraw it; changes on the canvas are not written back for this diagram type."
-          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts, sequence diagrams and mind maps stay linked to their code both ways; select one to edit its code."}
+          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts, sequence, class, ER and state diagrams and mind maps stay linked to their code both ways; select one to edit its code."}
       </div>
       <StepPalette ctrl={ctrl} />
       <h4>Code</h4>
@@ -590,6 +592,27 @@ const TEMPLATE_ICONS = {
       <rect x="4" y="6" width="16" height="8" rx="4" /><rect x="4" y="28" width="16" height="8" rx="4" />
     </>
   ),
+  class: (
+    <>
+      <rect x="28" y="2" width="24" height="15" /><path d="M28 8h24" />
+      <rect x="4" y="27" width="24" height="13" /><rect x="52" y="27" width="24" height="13" />
+      <path d="M40 17v5M16 27v-5h48v5M36 21l4-4 4 4" />
+    </>
+  ),
+  er: (
+    <>
+      <rect x="2" y="12" width="24" height="18" /><path d="M2 18h24" />
+      <rect x="54" y="12" width="24" height="18" /><path d="M54 18h24" />
+      <path d="M26 21h28M31 17v8M47 21l7-5M47 21l7 5" />
+    </>
+  ),
+  state: (
+    <>
+      <circle cx="6" cy="21" r="4" />
+      <rect x="16" y="13" width="22" height="16" rx="6" /><rect x="50" y="13" width="22" height="16" rx="6" />
+      <path d="M10 21h6M38 21h12M47 18l3 3-3 3" /><circle cx="76" cy="21" r="2.5" />
+    </>
+  ),
   table: (
     <>
       <rect x="6" y="3" width="68" height="36" /><path d="M6 12h68M6 21h68M6 30h68M29 3v36M52 3v36" />
@@ -635,7 +658,7 @@ function Templates({ ctrl }) {
   return (
     <div className="exr-pane">
       <div className="exr-msg">
-        Click a template to add it. The diagrams are Mermaid flowcharts, so you can edit them on the canvas or as code in the Mermaid tab.
+        Click a template to add it. The diagrams are Mermaid code, so you can edit them on the canvas or as code in the Mermaid tab.
       </div>
       <div className="exr-templates" role="group" aria-label="Templates">
         {TEMPLATES.map((t) => (

@@ -402,6 +402,61 @@ await check("org charts: a link drawn to someone replaces their old one, and the
   return src.split("\n").length + " lines";
 });
 
+await check("class, ER and state diagrams: native boxes; +, drawn arrows and code edits stay in step", async () => {
+  const start = async (id) => {
+    await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+    await page.evaluate((t) => window.scratchy.ctrl.template(t), id);
+    await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.twoWay, null, { timeout: 15000 });
+    await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
+  };
+  const plus = async (key, button) => {
+    await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "selection" }));
+    const box = await partOf("node", key);
+    await page.mouse.click(box.cx, box.cy);
+    await page.getByRole("button", { name: button }).click();
+  };
+  // Class: inheritance has hollow triangles; + adds an associated class.
+  await start("class");
+  const heads = await page.evaluate(() =>
+    window.scratchy.ctrl.api.getSceneElements().filter((e) => e.customData?.scratchy?.diagram).map((e) => e.startArrowhead || e.type),
+  );
+  expect(!heads.includes("image") && heads.filter((h) => h === "triangle_outline").length === 2, `native class boxes: ${heads}`);
+  await plus("Circle", "Add a connected class below");
+  await codeMatches(/class NewClass\n\s+Circle --> NewClass/, "+ below Circle");
+  // A code edit adds a member; the class keeps its box and place.
+  const circle = await partOf("node", "Circle");
+  await page.evaluate(async () => {
+    const c = window.scratchy.ctrl, d = c.diagrams()[0];
+    await c.updateDiagram(d.diagramId, d.source.replace("+float radius", "+float radius\n    +area() float"));
+  });
+  const after = await page.evaluate(() => {
+    const els = window.scratchy.ctrl.api.getSceneElements();
+    const box = els.find((e) => e.customData?.scratchy?.diagram?.role === "node" && e.customData.scratchy.diagram.key === "Circle");
+    return { id: box.id, x: box.x, y: box.y, text: els.find((e) => e.containerId === box.id)?.text };
+  });
+  expect(after.id === circle.id && Math.abs(after.x - circle.x) < 1 && Math.abs(after.y - circle.y) < 1 && /\+area\(\) float/.test(after.text), JSON.stringify(after));
+
+  // ER: an arrow drawn from ORDER to PRODUCT becomes a one-to-many relationship.
+  await start("er");
+  const order = await partOf("node", "ORDER"),
+    product = await partOf("node", "PRODUCT");
+  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  await mouseDrag(order.ex, order.sy, product.sx, product.sy);
+  await codeMatches(/ORDER \|\|--o\{ PRODUCT : ""/, "an arrow from ORDER to PRODUCT");
+
+  // State: + adds a state; Mermaid reads what the canvas wrote; the Mermaid tab says it's linked.
+  await start("state");
+  await plus("Review", "Add a connected state to the right");
+  await codeMatches(/\n\s+State\n\s+Review --> State/, "+ beside Review");
+  await page.evaluate(async () => {
+    const c = window.scratchy.ctrl, d = c.diagrams()[0];
+    await c.updateDiagram(d.diagramId, d.source);
+  });
+  await openTab("mermaid");
+  await page.locator(".exr-msg", { hasText: "Editing the selected state diagram" }).waitFor({ timeout: 5000 });
+  return "class, er, state";
+});
+
 await check("exports PNG and SVG", async () => {
   await openTab("export");
   const png = await download("PNG");

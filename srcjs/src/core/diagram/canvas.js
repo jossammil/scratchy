@@ -10,6 +10,7 @@
 
 import { mergeSequence } from "./sequence-layout.js";
 import { mergeMindmap } from "./mindmap-layout.js";
+import { markOf, cardinalityOf } from "./heads.js";
 
 export const diagramTag = (e) => e?.customData?.scratchy?.diagram || null;
 
@@ -74,6 +75,15 @@ function shapeOf(e) {
 }
 
 const ARROWHEAD = (h) => (!h ? "none" : h === "circle" || h === "dot" || h === "circle_outline" ? "circle" : h === "bar" ? "cross" : "arrow");
+
+/** What a link's look means in diagram `type`: arrows that mean the same aren't restyled by a merge. */
+function linkMeaning(arrow, type) {
+  const dashed = Boolean(arrow.strokeStyle && arrow.strokeStyle !== "solid");
+  if (type === "class") return JSON.stringify([markOf(arrow.startArrowhead), markOf(arrow.endArrowhead), dashed]);
+  if (type === "er") return JSON.stringify([cardinalityOf(arrow.startArrowhead), cardinalityOf(arrow.endArrowhead), dashed]);
+  if (type === "state") return "";
+  return JSON.stringify(linkStyleOf(arrow));
+}
 
 function linkStyleOf(arrow) {
   return {
@@ -312,12 +322,14 @@ export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = nu
       let next = keepTag(ex, fr);
       const exLabel = labelFor(ex, exById);
       // A longer label grows the shape around its centre, as the new layout sized it.
+      // Text set from the top (a class's members) keeps the top left and fits the height.
+      const fromTop = frLabel?.verticalAlign === "top";
       if (frLabel && exLabel && (exLabel.originalText ?? exLabel.text) !== (frLabel.originalText ?? frLabel.text)) {
         const w = Math.max(ex.width, fr.width),
-          h = Math.max(ex.height, fr.height);
+          h = fromTop ? fr.height : Math.max(ex.height, fr.height);
         if (w !== ex.width || h !== ex.height) {
           const [cx, cy] = center(ex);
-          next = { ...next, width: w, height: h, x: cx - w / 2, y: cy - h / 2 };
+          next = fromTop ? { ...next, width: w, height: h } : { ...next, width: w, height: h, x: cx - w / 2, y: cy - h / 2 };
           resized.add(ex.id);
         }
       }
@@ -331,17 +343,20 @@ export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = nu
           const changed = (exLabel.originalText ?? exLabel.text) !== text;
           const w = changed ? frLabel.width : exLabel.width,
             h = changed ? frLabel.height : exLabel.height;
+          const aligned = changed ? { textAlign: frLabel.textAlign, verticalAlign: frLabel.verticalAlign } : {};
+          const top = (changed ? frLabel : exLabel).verticalAlign === "top";
           out.set(
             exLabel.id,
             keepTag(
               {
                 ...exLabel,
+                ...aligned,
                 text: changed ? frLabel.text : exLabel.text,
                 originalText: text,
                 width: w,
                 height: h,
-                x: ex.type === "arrow" ? exLabel.x : ex.x + (ex.width - w) / 2,
-                y: ex.type === "arrow" ? exLabel.y : ex.y + (ex.height - h) / 2,
+                x: ex.type === "arrow" ? exLabel.x : top ? ex.x + (changed ? frLabel.x - fr.x : exLabel.x - ex.x) : ex.x + (ex.width - w) / 2,
+                y: ex.type === "arrow" ? exLabel.y : top ? ex.y + (changed ? frLabel.y - fr.y : exLabel.y - ex.y) : ex.y + (ex.height - h) / 2,
               },
               frLabel,
             ),
@@ -440,9 +455,8 @@ export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = nu
     };
     let arrow;
     if (ex) {
-      const same = linkStyleOf(ex),
-        want = linkStyleOf(fr);
-      arrow = keepTag({ ...ex, ...(same.stroke === want.stroke && same.head === want.head && same.tail === want.tail ? {} : look) }, fr);
+      const type = diagramTag(fr)?.type;
+      arrow = keepTag({ ...ex, ...(linkMeaning(ex, type) === linkMeaning(fr, type) ? {} : look) }, fr);
       if (needsRoute(ex, from, to)) arrow = routeArrow(arrow, from, to, nextBend(from, to));
     } else arrow = routeArrow(place(fr), from, to, nextBend(from, to));
     out.set(arrow.id, arrow);

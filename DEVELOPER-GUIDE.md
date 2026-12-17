@@ -188,7 +188,8 @@ kind, at, diagramId })` adds a flowchart step (after a step, or at a point), and
 click and drop do; drops carry the type `application/x-scratchy-step`.
 `stepHandles: false` hides the **+** buttons around a selected step.
 `controller.template(id)` adds a built-in template (`process`, `cycle`,
-`swimlanes`, `decision`, `timeline`, `org`, `table`; see
+`swimlanes`, `decision`, `timeline`, `org`, `mindmap`, `class`, `er`, `state`,
+`table`; see
 `srcjs/src/core/diagram/templates.js`). `controller.saveTemplate(name)` saves the
 selection to Excalidraw's library as a template (its elements carry
 `customData.scratchy.template`), `savedTemplates()` lists them,
@@ -219,6 +220,20 @@ under it. A topic's key is its Mermaid ID, or its text with `#2`, `#3`… for
 repeats; its connector is tagged `edge` with the same key. Parts whose tag
 carries `look` (the colours the layout gave them) take the layout's colours
 again when they move branch, unless the user recoloured them.
+Class, ER and state diagrams (`class.js`, `er.js`, `state.js`) share
+`graph.js`: each type's `parse` records which lines define each box and
+link, `layoutGraph()` draws a fresh diagram with a small layered layout
+(`layered()` in `graph-layout.js`), and `graphToCode()` reads the drawing
+back and has `patchGraph()` rewrite only the lines of what changed, renaming
+a class or entity everywhere it's mentioned and checking the result reads
+back as drawn. Unlike sequence diagrams and mind maps they aren't laid out
+again: code edits go through `mergeDiagram()` like flowcharts, which keeps
+positions and compares arrows by what their heads mean (`heads.js`). Keys
+are the class, entity or state ID (`[*]` and `[*]end` for the start and end
+states) and `from->to#n` for links, where `from` is the left side of the
+Mermaid statement and its marker is the arrow's start head. Diagram types
+the editor draws natively are checked with `mermaid.parse()` instead of being
+drawn by the converter first.
 `controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The

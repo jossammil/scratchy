@@ -8,6 +8,9 @@ import { parseSequence } from "./sequence.js";
 import { layoutSequence, mergeSequence } from "./sequence-layout.js";
 import { parseMindmap } from "./mindmap.js";
 import { layoutMindmap, mergeMindmap } from "./mindmap-layout.js";
+import { parseClass, layoutClass } from "./class.js";
+import { parseEr, layoutEr } from "./er.js";
+import { parseState, layoutState } from "./state.js";
 import { diagramType } from "./sync.js";
 import { arrange, layoutHint } from "./arrange.js";
 
@@ -20,12 +23,16 @@ export const newDiagramId = () => `dg_${newId().slice(0, 12)}`;
 const NATIVE = {
   sequence: { parse: parseSequence, layout: layoutSequence, merge: mergeSequence, empty: (m) => !m.participants.length },
   mindmap: { parse: parseMindmap, layout: layoutMindmap, merge: mergeMindmap, empty: (m) => !m.nodes.length },
+  // Boxes and links the user places: merged by key like flowchart steps, never laid out again.
+  class: { parse: parseClass, layout: layoutClass, merge: mergeDiagram, empty: (m) => !m.nodes.length },
+  er: { parse: parseEr, layout: layoutEr, merge: mergeDiagram, empty: (m) => !m.nodes.length },
+  state: { parse: parseState, layout: layoutState, merge: mergeDiagram, empty: (m) => !m.nodes.length },
 };
 export const NATIVE_TYPES = new Set(Object.keys(NATIVE));
 
 /**
- * Draws a sequence diagram or mind map with native shapes, laid out from its
- * code alone. Throws UnsupportedEdit for code the reader doesn't know.
+ * Draws a sequence, mind map, class, ER or state diagram with native
+ * shapes, laid out from its code alone. Throws UnsupportedEdit for code the reader doesn't know.
  * Doesn't check the code with Mermaid: diagramFromMermaid() does that.
  */
 export function drawNative(type, code, { diagramId = newDiagramId(), fontSize = 20, rev = 0 } = {}) {
@@ -102,19 +109,26 @@ export function redrawDiagram(elements, diagramId) {
 }
 
 export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fontSize = 20 } = {}) {
+  const type = diagramType(code);
+  // Diagrams this editor can read are drawn with native shapes, once Mermaid
+  // agrees the code is good; Mermaid needn't draw them first.
+  if (NATIVE[type]) {
+    let elements = null;
+    try {
+      elements = drawNative(type, code, { diagramId, fontSize });
+    } catch (error) {
+      if (!(error instanceof UnsupportedEdit)) throw error;
+    }
+    if (elements) {
+      const { default: mermaid } = await import("mermaid");
+      await mermaid.parse(code);
+      return { elements, files: {}, type, twoWay: true };
+    }
+  }
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
   const { elements: skeleton, files } = await parseMermaidToExcalidraw(code, {
     themeVariables: { fontSize: `${fontSize}px` },
   });
-  const type = diagramType(code);
-  // Mermaid has read the code above; sequence diagrams and mind maps it can draw natively are drawn so.
-  if (NATIVE[type]) {
-    try {
-      return { elements: drawNative(type, code, { diagramId, fontSize }), files: {}, type, twoWay: true };
-    } catch (error) {
-      if (!(error instanceof UnsupportedEdit)) throw error;
-    }
-  }
   let model = null;
   if (type === "flowchart") {
     try {

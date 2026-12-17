@@ -1,6 +1,6 @@
-// Starting points for common diagrams. Most are Mermaid flowcharts or mind
-// maps, so they stay editable both as code and on the canvas; the table is
-// plain shapes.
+// Starting points for common diagrams. All but the table are Mermaid (flow,
+// mind map, class, ER and state diagrams), so they stay editable both as
+// code and on the canvas; the table is plain shapes.
 // Templates the user saves from a selection live in Excalidraw's library,
 // marked so the gallery can tell them from ordinary library items.
 
@@ -89,6 +89,59 @@ export const TEMPLATES = [
       "    Risks",
       "      Budget",
       "    Timeline",
+    ].join("\n"),
+  },
+  {
+    id: "class",
+    name: "Class diagram",
+    description: "Classes, members and how they relate",
+    mermaid: [
+      "classDiagram",
+      "  class Shape {",
+      "    <<abstract>>",
+      "    +area() float",
+      "  }",
+      "  class Circle {",
+      "    +float radius",
+      "  }",
+      "  class Square {",
+      "    +float side",
+      "  }",
+      "  Shape <|-- Circle",
+      "  Shape <|-- Square",
+      '  Drawing "1" *-- "many" Shape : holds',
+    ].join("\n"),
+  },
+  {
+    id: "er",
+    name: "Data model",
+    description: "Entities, attributes and relationships",
+    mermaid: [
+      "erDiagram",
+      "  CUSTOMER ||--o{ ORDER : places",
+      "  ORDER ||--|{ LINE-ITEM : contains",
+      "  PRODUCT ||--o{ LINE-ITEM : \"appears in\"",
+      "  CUSTOMER {",
+      "    int id PK",
+      "    string name",
+      "  }",
+      "  ORDER {",
+      "    int id PK",
+      "    int customer FK",
+      "  }",
+    ].join("\n"),
+  },
+  {
+    id: "state",
+    name: "State machine",
+    description: "States and what moves between them",
+    mermaid: [
+      "stateDiagram-v2",
+      "  [*] --> Draft",
+      "  Draft --> Review : submit",
+      "  Review --> Draft : changes asked",
+      "  Review --> Published : approve",
+      "  Published --> [*]",
     ].join("\n"),
   },
   {
