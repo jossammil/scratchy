@@ -1,5 +1,14 @@
 # scratchy (development version)
 
+## Two-way sequence diagrams
+
+* Mermaid sequence diagrams are now drawn with native shapes, not loose lines: a box and a dashed lifeline for each participant (an ellipse for an `actor`), an arrow for each message, notes, frames for `loop`, `alt`, `opt`, `par`, `critical`, `break` and `rect` blocks, activation bars, `autonumber` badges, `box` groups and the title.
+* They stay linked to their code both ways. Drag a participant sideways to reorder the participants, or drag a message, note or block frame up or down to move it; resize a frame to take in the messages around it. The code follows, and the diagram lays itself out again in the new order.
+* Rename a participant, edit a message or note, restyle an arrow (dashed for a reply, arrowheads for the kind of message), drag an arrow's end onto another lifeline, draw a new arrow between two lifelines to add a message, or delete a message, note, participant or block frame (its messages stay). The code changes line by line, so comments and activation lines move with their message.
+* A block emptied on the canvas (its last message dragged out) is left out of the code, because Mermaid can't draw an empty block. A deactivation that no longer follows its activation is dropped for the same reason.
+* Code the editor can't read yet (`create` and `destroy`, `links`, the `@{ … }` participant syntax, several statements on one line) is drawn one way, as before. Participants in a `box` group are reordered in the code, not on the canvas.
+* In Markdown projects, ` ```mermaid ` sequence blocks on slides work the same way.
+
 ## Diagram templates
 
 * A new **Templates** sidebar tab adds ready-made diagrams: a linear process, a cycle, swimlanes, a decision tree, a timeline, an org chart and a table. All but the table are Mermaid flowcharts, so they can be edited on the canvas or as code in the **Mermaid** tab.
@@ -20,7 +29,7 @@
 * Editing the drawing writes back to the code: rename a shape, change its kind (rectangle, diamond, ellipse), restyle an arrow (dashed, thick, arrowheads), delete shapes or arrows, or draw a new shape and connect it with an arrow. The change is made in place, so comments, `classDef`, `style` lines and the rest of the code are left as written.
 * When a canvas change can't be written into the code (for example removing a link from a diagram that uses `linkStyle`, or lines that place several nodes at once with `&`), the tab says why and the code is left alone.
 * In Markdown projects, ` ```mermaid ` flowchart blocks work the same way: canvas edits change the block in `project.md`, and editing the block keeps the layout you arranged.
-* Other diagram types (sequence, class, state, ER, mind maps) are still drawn one way: a code edit redraws them whole. Their own two-way support comes next.
+* Other diagram types (class, state, ER, mind maps) are still drawn one way: a code edit redraws them whole. Sequence diagrams are two-way as of the section above.
 
 ## Linked boards
 

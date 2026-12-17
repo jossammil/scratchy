@@ -314,8 +314,6 @@ function Style({ ctrl }) {
   );
 }
 
-const TWO_WAY_TYPES = new Set(["flowchart"]);
-
 // Small outlines of each flowchart shape, drawn in a 34 × 22 box.
 const STEP_ICONS = {
   process: <rect x="3" y="3" width="28" height="16" />,
@@ -415,15 +413,17 @@ function Mermaid({ ctrl }) {
       setBusy(false);
     }
   };
-  const twoWay = target && TWO_WAY_TYPES.has(target.type);
+  const twoWay = Boolean(target?.twoWay);
   return (
     <div className="exr-pane">
       <div className="exr-msg">
         {target
           ? twoWay
-            ? "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
+            ? target.type === "sequence"
+              ? "Editing the selected sequence diagram. Changes to the code redraw it. On the canvas, drag a participant sideways or a message, note or block up or down to reorder, edit labels, draw an arrow between two lifelines to add a message, or delete parts: the code follows."
+              : "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
             : "Editing the selected diagram. Changes to the code redraw it; changes on the canvas are not written back for this diagram type."
-          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts stay linked to their code both ways; select one to edit its code."}
+          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts and sequence diagrams stay linked to their code both ways; select one to edit its code."}
       </div>
       <StepPalette ctrl={ctrl} />
       <h4>Code</h4>

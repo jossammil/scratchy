@@ -2,8 +2,10 @@
 // IDs as keys, so a later conversion can be merged into a drawing the user has
 // rearranged; other diagram types are drawn one way (role "static").
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
-import { parseFlowchart } from "./flowchart.js";
+import { parseFlowchart, UnsupportedEdit } from "./flowchart.js";
 import { withTag, mergeDiagram, diagramTag } from "./canvas.js";
+import { parseSequence } from "./sequence.js";
+import { layoutSequence, mergeSequence } from "./sequence-layout.js";
 import { diagramType } from "./sync.js";
 import { arrange, layoutHint } from "./arrange.js";
 
@@ -12,12 +14,89 @@ const newId = () =>
 
 export const newDiagramId = () => `dg_${newId().slice(0, 12)}`;
 
+/**
+ * Draws a sequence diagram with native shapes, laid out from its code alone.
+ * Throws UnsupportedEdit for code the sequence reader doesn't know. Doesn't
+ * check the code with Mermaid: diagramFromMermaid() does that.
+ */
+export function drawSequence(code, { diagramId = newDiagramId(), fontSize = 20, rev = 0 } = {}) {
+  const model = parseSequence(code);
+  if (!model.participants.length) throw new UnsupportedEdit("a diagram with no participants");
+  const sizes = new Map();
+  const measure = (text, fs) => {
+    const k = `${fs}\u0001${text}`;
+    if (!sizes.has(k)) {
+      const [t] = convertToExcalidrawElements([{ type: "text", x: 0, y: 0, text, fontSize: fs }], { regenerateIds: true });
+      sizes.set(k, { width: t.width, height: t.height });
+    }
+    return sizes.get(k);
+  };
+  const { skeleton, meta } = layoutSequence(model, { measure, fontSize, newId });
+  return convertToExcalidrawElements(skeleton, { regenerateIds: false }).map((e) => {
+    e = normalizeLinear(e);
+    let m = meta.get(e.id);
+    if (!m && e.containerId) m = { key: meta.get(e.containerId)?.key ?? e.id, role: "label" };
+    m ||= { key: e.id, role: "decor" };
+    return withTag(e, { diagramId, syntax: "mermaid", type: "sequence", ...m, source: code, rev });
+  });
+}
+
+// The converter nudges an arrow's ends by half a pixel; Excalidraw wants the first point at 0,0.
+function normalizeLinear(e) {
+  if (!e.points?.length || (e.points[0][0] === 0 && e.points[0][1] === 0)) return e;
+  const [ox, oy] = e.points[0];
+  const points = e.points.map(([x, y]) => [x - ox, y - oy]);
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  return { ...e, x: e.x + ox, y: e.y + oy, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/**
+ * Lays sequence diagram `diagramId` out again from the code on its tags, after
+ * a change on the canvas was written to the code. Returns the drawing's new
+ * elements, or null if it can't be drawn natively.
+ */
+export function redrawSequence(elements, diagramId) {
+  const existing = elements.filter((e) => !e.isDeleted && diagramTag(e)?.diagramId === diagramId);
+  let source = null,
+    rev = -1;
+  for (const e of existing) {
+    const t = diagramTag(e);
+    if ((t.rev ?? 0) > rev && typeof t.source === "string") {
+      rev = t.rev ?? 0;
+      source = t.source;
+    }
+  }
+  const head = existing.find((e) => diagramTag(e).role === "node");
+  const label = head && existing.find((e) => e.containerId === head.id);
+  let fresh;
+  try {
+    fresh = drawSequence(source, { diagramId, fontSize: label?.fontSize || 20, rev });
+  } catch {
+    return null;
+  }
+  const merged = mergeSequence(existing, fresh);
+  const byId = new Map(merged.map((e) => [e.id, e]));
+  const out = elements.map((e) => byId.get(e.id) || e);
+  const seen = new Set(elements.map((e) => e.id));
+  for (const e of merged) if (!seen.has(e.id)) out.push(e);
+  return out;
+}
+
 export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fontSize = 20 } = {}) {
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
   const { elements: skeleton, files } = await parseMermaidToExcalidraw(code, {
     themeVariables: { fontSize: `${fontSize}px` },
   });
   const type = diagramType(code);
+  // Mermaid has read the code above; sequence diagrams it can draw natively are drawn so.
+  if (type === "sequence") {
+    try {
+      return { elements: drawSequence(code, { diagramId }), files: {}, type, twoWay: true };
+    } catch (error) {
+      if (!(error instanceof UnsupportedEdit)) throw error;
+    }
+  }
   let model = null;
   if (type === "flowchart") {
     try {
