@@ -228,6 +228,15 @@ await check("flowchart steps: palette click, + handle and drop all join the code
 });
 
 // Screen points on diagram parts, and real mouse drags, for the checks below.
+// WebKit can apply a drag's last pointer moves after the button is released, and Excalidraw
+// then ends the drag short of where it went: let the drawing catch up before letting go.
+const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const release = async (x, y) => {
+  await frames();
+  await page.mouse.move(x, y);
+  await frames();
+  await page.mouse.up();
+};
 const partOf = (role, key) =>
   page.evaluate(([role, key]) => {
     const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
@@ -243,7 +252,7 @@ const mouseDrag = async (x1, y1, x2, y2) => {
   await page.mouse.down();
   await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 5 });
   await page.mouse.move(x2, y2, { steps: 5 });
-  await page.mouse.up();
+  await release(x2, y2);
 };
 const sourceOf = (type) => page.evaluate((type) => window.scratchy.ctrl.diagrams().find((d) => d.type === type)?.source, type);
 // Waits for the first diagram's code to match `re`; says what the code was if it never does.
@@ -258,7 +267,19 @@ const codeMatches = async (re, what) => {
         .filter((e) => e.type === "arrow" && e.customData?.scratchy?.diagram?.role !== "edge")
         .map((e) => [e.startBinding?.elementId ?? null, e.endBinding?.elementId ?? null, e.customData?.scratchy?.diagram?.key ?? null]),
     );
-    throw new Error(`${what}: the code is ${JSON.stringify(d?.source)}${d?.error ? ` (${d.error})` : ""}; loose arrows ${JSON.stringify(loose)}`);
+    const selected = await page.evaluate(() => {
+      const c = window.scratchy.ctrl;
+      const ids = Object.keys(c.api.getAppState().selectedElementIds || {});
+      const s = c.api.getAppState();
+      const flags = ["selectedElementsAreBeingDragged", "newElement", "editingTextElement", "resizingElement", "isResizing"].filter((k) => s[k]);
+      return [
+        ...c.api.getSceneElements().filter((e) => ids.includes(e.id)).map((e) => `${e.type}:${e.customData?.scratchy?.diagram?.key ?? "-"}@${Math.round(e.x)},${Math.round(e.y)}`),
+        ...flags.map((k) => `flag:${k}`),
+      ];
+    });
+    throw new Error(
+      `${what}: the code is ${JSON.stringify(d?.source)}${d?.error ? ` (${d.error})` : ""}; loose arrows ${JSON.stringify(loose)}; selected ${JSON.stringify(selected)}`,
+    );
   }
 };
 
@@ -284,7 +305,7 @@ await check("sequence diagrams: dragging a participant or a message reorders the
     await page.mouse.down();
     await page.mouse.move(from.sx + dx / 2, from.sy + dy / 2, { steps: 5 });
     await page.mouse.move(from.sx + dx, from.sy + dy, { steps: 5 });
-    await page.mouse.up();
+    await release(from.sx + dx, from.sy + dy);
   };
   const code = () => page.evaluate(() => window.scratchy.ctrl.diagrams()[0].source);
   // Alice to the right of Bob.
