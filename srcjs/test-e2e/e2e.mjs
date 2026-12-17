@@ -227,72 +227,6 @@ await check("flowchart steps: palette click, + handle and drop all join the code
   return src.split("\n").length + " lines";
 });
 
-await check("sequence diagrams: dragging a participant or a message reorders the code and the drawing", async () => {
-  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
-  await page.evaluate(() =>
-    window.scratchy.ctrl.mermaid("sequenceDiagram\n    participant A as Alice\n    participant B as Bob\n    A->>B: Hello\n    B-->>A: Hi\n    loop Daily\n        A->>B: Ping\n    end"),
-  );
-  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.twoWay, null, { timeout: 15000 });
-  await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
-  const part = (role, key) =>
-    page.evaluate(([role, key]) => {
-      const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
-      const e = c.api.getSceneElements().find((x) => x.customData?.scratchy?.diagram?.role === role && x.customData.scratchy.diagram.key === key);
-      // A point on the element's edge (arrows) or inside it (boxes), on the screen.
-      const px = e.type === "arrow" ? e.x + e.points.at(-1)[0] * 0.25 : e.x + 10;
-      const py = e.type === "arrow" ? e.y : e.y + e.height / 2;
-      return { id: e.id, x: e.x, y: e.y, sx: (px + s.scrollX) * z + s.offsetLeft, sy: (py + s.scrollY) * z + s.offsetTop, z };
-    }, [role, key]);
-  const drag = async (from, dx, dy) => {
-    await page.mouse.click(5, 5);
-    await page.mouse.move(from.sx, from.sy);
-    await page.mouse.down();
-    await page.mouse.move(from.sx + dx / 2, from.sy + dy / 2, { steps: 5 });
-    await page.mouse.move(from.sx + dx, from.sy + dy, { steps: 5 });
-    await page.mouse.up();
-  };
-  const code = () => page.evaluate(() => window.scratchy.ctrl.diagrams()[0].source);
-  // Alice to the right of Bob.
-  const alice = await part("node", "A"),
-    bob = await part("node", "B");
-  await drag(alice, (bob.x - alice.x + 120) * alice.z, 0);
-  await page.waitForFunction(() => /participant B as Bob\n\s+participant A as Alice/.test(window.scratchy.ctrl.diagrams()[0].source), null, { timeout: 5000 });
-  const snapped = await page.evaluate(() => {
-    const els = window.scratchy.ctrl.api.getSceneElements();
-    const at = (k) => els.find((e) => e.customData?.scratchy?.diagram?.key === k);
-    const head = at("A"), life = at("life:A"), hello = at("A->B#1");
-    return { head: head.x + head.width / 2, life: life.x, hello: hello.x, sameId: head.id };
-  });
-  expect(snapped.sameId === alice.id, "Alice keeps her element");
-  expect(Math.abs(snapped.head - snapped.life) < 1 && Math.abs(snapped.hello - snapped.life) < 1, `laid out again: ${JSON.stringify(snapped)}`);
-  // "Hello" below "Hi", then "Ping" out of the loop.
-  const hello = await part("edge", "A->B#1"),
-    hi = await part("edge", "B->A#1");
-  await drag(hello, 0, (hi.y - hello.y + 12) * hello.z);
-  await page.waitForFunction(() => /Hi\n\s+A->>B: Hello/.test(window.scratchy.ctrl.diagrams()[0].source), null, { timeout: 5000 });
-  const ping = await part("edge", "A->B#2"),
-    frame = await part("group", "block#1");
-  const frameBottom = await page.evaluate((id) => {
-    const f = window.scratchy.ctrl.api.getSceneElements().find((e) => e.id === id);
-    return f.y + f.height;
-  }, frame.id);
-  await drag(ping, 0, (frameBottom - ping.y + 20) * ping.z);
-  // Its loop is left empty, so the loop goes: Mermaid can't draw an empty block.
-  await page.waitForFunction(() => /Hello\n\s+A->>B: Ping$/.test(window.scratchy.ctrl.diagrams()[0].source), null, { timeout: 5000 });
-  const src = await code();
-  expect(src === "sequenceDiagram\n    participant B as Bob\n    participant A as Alice\n    B-->>A: Hi\n    A->>B: Hello\n    A->>B: Ping", src);
-  // Mermaid itself reads the code the canvas wrote.
-  await page.evaluate(async () => {
-    const c = window.scratchy.ctrl, d = c.diagrams()[0];
-    await c.updateDiagram(d.diagramId, d.source);
-  });
-  // The Mermaid tab says the selected diagram is linked both ways.
-  await page.evaluate((id) => window.scratchy.ctrl.api.updateScene({ appState: { selectedElementIds: { [id]: true } } }), alice.id);
-  await openTab("mermaid");
-  await page.locator(".exr-msg", { hasText: "Editing the selected sequence diagram" }).waitFor({ timeout: 5000 });
-  return `${src.split("\n").length} lines`;
-});
-
 // Screen points on diagram parts, and real mouse drags, for the checks below.
 const partOf = (role, key) =>
   page.evaluate(([role, key]) => {
@@ -327,6 +261,72 @@ const codeMatches = async (re, what) => {
     throw new Error(`${what}: the code is ${JSON.stringify(d?.source)}${d?.error ? ` (${d.error})` : ""}; loose arrows ${JSON.stringify(loose)}`);
   }
 };
+
+await check("sequence diagrams: dragging a participant or a message reorders the code and the drawing", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await page.evaluate(() =>
+    window.scratchy.ctrl.mermaid("sequenceDiagram\n    participant A as Alice\n    participant B as Bob\n    A->>B: Hello\n    B-->>A: Hi\n    loop Daily\n        A->>B: Ping\n    end"),
+  );
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.twoWay, null, { timeout: 15000 });
+  await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
+  const part = (role, key) =>
+    page.evaluate(([role, key]) => {
+      const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
+      const e = c.api.getSceneElements().find((x) => x.customData?.scratchy?.diagram?.role === role && x.customData.scratchy.diagram.key === key);
+      // A point on the element's edge (arrows) or inside it (boxes), on the screen.
+      const px = e.type === "arrow" ? e.x + e.points.at(-1)[0] * 0.25 : e.x + 10;
+      const py = e.type === "arrow" ? e.y : e.y + e.height / 2;
+      return { id: e.id, x: e.x, y: e.y, sx: (px + s.scrollX) * z + s.offsetLeft, sy: (py + s.scrollY) * z + s.offsetTop, z };
+    }, [role, key]);
+  const drag = async (from, dx, dy) => {
+    await page.mouse.click(5, 5);
+    await page.mouse.move(from.sx, from.sy);
+    await page.mouse.down();
+    await page.mouse.move(from.sx + dx / 2, from.sy + dy / 2, { steps: 5 });
+    await page.mouse.move(from.sx + dx, from.sy + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+  const code = () => page.evaluate(() => window.scratchy.ctrl.diagrams()[0].source);
+  // Alice to the right of Bob.
+  const alice = await part("node", "A"),
+    bob = await part("node", "B");
+  await drag(alice, (bob.x - alice.x + 120) * alice.z, 0);
+  await codeMatches(/participant B as Bob\n\s+participant A as Alice/, "Alice dragged past Bob");
+  const snapped = await page.evaluate(() => {
+    const els = window.scratchy.ctrl.api.getSceneElements();
+    const at = (k) => els.find((e) => e.customData?.scratchy?.diagram?.key === k);
+    const head = at("A"), life = at("life:A"), hello = at("A->B#1");
+    return { head: head.x + head.width / 2, life: life.x, hello: hello.x, sameId: head.id };
+  });
+  expect(snapped.sameId === alice.id, "Alice keeps her element");
+  expect(Math.abs(snapped.head - snapped.life) < 1 && Math.abs(snapped.hello - snapped.life) < 1, `laid out again: ${JSON.stringify(snapped)}`);
+  // "Hello" below "Hi", then "Ping" out of the loop.
+  const hello = await part("edge", "A->B#1"),
+    hi = await part("edge", "B->A#1");
+  await drag(hello, 0, (hi.y - hello.y + 12) * hello.z);
+  await codeMatches(/Hi\n\s+A->>B: Hello/, "Hello dragged below Hi");
+  const ping = await part("edge", "A->B#2"),
+    frame = await part("group", "block#1");
+  const frameBottom = await page.evaluate((id) => {
+    const f = window.scratchy.ctrl.api.getSceneElements().find((e) => e.id === id);
+    return f.y + f.height;
+  }, frame.id);
+  await drag(ping, 0, (frameBottom - ping.y + 20) * ping.z);
+  // Its loop is left empty, so the loop goes: Mermaid can't draw an empty block.
+  await codeMatches(/Hello\n\s+A->>B: Ping$/, "Ping dragged out of the loop");
+  const src = await code();
+  expect(src === "sequenceDiagram\n    participant B as Bob\n    participant A as Alice\n    B-->>A: Hi\n    A->>B: Hello\n    A->>B: Ping", src);
+  // Mermaid itself reads the code the canvas wrote.
+  await page.evaluate(async () => {
+    const c = window.scratchy.ctrl, d = c.diagrams()[0];
+    await c.updateDiagram(d.diagramId, d.source);
+  });
+  // The Mermaid tab says the selected diagram is linked both ways.
+  await page.evaluate((id) => window.scratchy.ctrl.api.updateScene({ appState: { selectedElementIds: { [id]: true } } }), alice.id);
+  await openTab("mermaid");
+  await page.locator(".exr-msg", { hasText: "Editing the selected sequence diagram" }).waitFor({ timeout: 5000 });
+  return `${src.split("\n").length} lines`;
+});
 
 await check("mind maps: native topics; dragging, connecting and + edit the code", async () => {
   await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
