@@ -14,6 +14,7 @@ import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromObsidian } from "../src/extras/obsidian.js";
+import { withinLimit } from "./limit.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const site = path.join(root, "site-dist");
@@ -42,7 +43,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 let failed = 0;
 async function check(name, fn) {
   try {
-    const r = await fn();
+    const r = await withinLimit(fn());
     if (r && r.skip) { console.log(`SKIP  ${name}: ${r.skip}`); return; }
     console.log(`PASS  ${name}${r && r !== true ? `: ${typeof r === "string" ? r : JSON.stringify(r)}` : ""}`);
   } catch (e) {
@@ -172,6 +173,30 @@ await check("Mermaid code pane follows the selected flowchart both ways", async 
   });
   await page.waitForFunction(() => document.querySelector(".exr-sidebar textarea")?.value.includes("Q[Test]"), null, { timeout: 5000 });
   return await pane.inputValue();
+});
+
+await check("flowchart steps: palette click, + handle and drop all join the code", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await openTab("mermaid");
+  await page.locator(".exr-step", { hasText: "Start / end" }).click();
+  const code = () => page.evaluate(() => window.scratchy.ctrl.diagrams()[0]?.source || "");
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Start([Start])"), null, { timeout: 5000 });
+  await page.evaluate(() => window.scratchy.ctrl.api.toggleSidebar({ name: "scratchy", force: false }));
+  await page.getByRole("button", { name: "Add a connected step below" }).click();
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Start --> Step"), null, { timeout: 5000 });
+  // Drop a decision on the new step.
+  await page.evaluate(() => {
+    const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
+    const step = c.api.getSceneElements().find((e) => e.customData?.scratchy?.diagram?.key === "Step" && e.type !== "text");
+    const dt = new DataTransfer();
+    dt.setData("application/x-scratchy-step", "decision");
+    const at = { clientX: (step.x + step.width / 2 + s.scrollX) * z + s.offsetLeft, clientY: (step.y + step.height / 2 + s.scrollY) * z + s.offsetTop };
+    c.el.querySelector("canvas.interactive").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, ...at }));
+  });
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Step --> Decision{Decision}"), null, { timeout: 5000 });
+  const src = await code();
+  expect(src === "flowchart TD\n    Start([Start])\n    Start --> Step\n    Step --> Decision{Decision}", src);
+  return src.split("\n").length + " lines";
 });
 
 await check("exports PNG and SVG", async () => {

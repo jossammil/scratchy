@@ -35,6 +35,8 @@ jobs:
 
   e2e:
     runs-on: macos-latest
+    # A hung browser check should fail fast, not run to GitHub's 6-hour limit.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: srcjs

@@ -235,3 +235,66 @@ test("keys made from labels are valid, unique Mermaid IDs", () => {
   assert.equal(keyFor("Café menu!", taken), "Cafe_menu");
   assert.equal(keyFor("", taken), "step");
 });
+
+import { placeStep, flowSide, nodeAt } from "../src/core/diagram/steps.js";
+import { routeArrow, bendFor } from "../src/core/diagram/canvas.js";
+
+test("new steps go the way the diagram flows, step aside from what is there, and join the code", () => {
+  assert.equal(flowSide("flowchart LR\n A"), "right");
+  assert.equal(flowSide("graph BT"), "up");
+  assert.equal(flowSide("flowchart TD"), "down");
+  const els = drawn(); // A at (0,0), B diamond at (0,200), both 120 × 60, TD
+  const p = placeStep(els, { fromId: "b", kind: "process" });
+  assert.equal(p.diagramId, "d1");
+  assert.equal(p.side, "down");
+  assert.equal(p.key, "Step");
+  assert.deepEqual(p.tag, { diagramId: "d1", syntax: "mermaid", type: "flowchart", source: FLOW, rev: 0, key: "Step", role: "node", shape: "square", elementType: "rectangle" });
+  assert.equal(p.frame.x + p.frame.width / 2, 60, "centred under B");
+  assert.ok(p.frame.y >= 260 + 80, "a gap below B");
+  // Below A is B, so a step added below A steps aside.
+  const q = placeStep(els, { fromId: "a", side: "down", kind: "decision" });
+  assert.ok(q.frame.x > 120 || q.frame.x + q.frame.width < 0, JSON.stringify(q.frame));
+  assert.equal(q.tag.shape, "diamond");
+  // Keys avoid ones in use.
+  assert.equal(placeStep(els, { fromId: "a", label: "A" }).key, "A2");
+  // No diagram: a new flowchart.
+  const n = placeStep([], { kind: "database", at: { x: 10, y: 10 }, newDiagramId: () => "dnew" });
+  assert.equal(n.isNew, true);
+  assert.equal(n.diagramId, "dnew");
+  assert.equal(n.tag.source, "flowchart TD");
+  assert.equal(n.tag.shape, "cylinder");
+  // A placed step becomes code through the usual sync.
+  const node = withTag({ id: "s", type: "rectangle", ...p.frame, boundElements: [{ id: "bs", type: "arrow" }] }, p.tag);
+  const arrow = routeArrow({ id: "bs", type: "arrow", endArrowhead: "arrow", strokeWidth: 2, strokeStyle: "solid" }, els.find((e) => e.id === "b"), node);
+  const synced = syncDrawing([...els, node, arrow]);
+  assert.equal(diagramsIn(synced).get("d1").source, `${FLOW}\n    B --> Step`);
+  const db = withTag({ id: "x", type: "rectangle", x: 500, y: 0, width: 140, height: 70 }, { ...n.tag, diagramId: "d1", source: FLOW, key: "Database" });
+  assert.match(diagramsIn(syncDrawing([...els, db])).get("d1").source, /Database\[\(Database\)\]$/);
+  assert.equal(nodeAt(els, 60, 230)?.id, "b");
+  assert.equal(nodeAt(els, 500, 500), null);
+});
+
+test("arrows between the same two shapes bow apart; sharp and rounded boxes write back", () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(bendFor), [0, 40, -40, 80, -80]);
+  const a = { id: "a", type: "rectangle", x: 0, y: 0, width: 100, height: 50 },
+    b = { id: "b", type: "rectangle", x: 300, y: 0, width: 100, height: 50 };
+  const straight = routeArrow({ id: "r" }, a, b),
+    bowed = routeArrow({ id: "r" }, a, b, 40);
+  assert.equal(straight.points.length, 2);
+  assert.equal(bowed.points.length, 3);
+  assert.ok(Math.abs(bowed.y + bowed.points[1][1] - (25 + 40)) < 1e-9, "bows 40 px to one side");
+  // Merging code that adds a second link between kept nodes bows it.
+  const ftag = (e, t) => withTag(e, { diagramId: "d1", type: "flowchart", source: "x", rev: 0, ...t });
+  const fresh = [
+    ftag({ id: "fa", type: "rectangle", x: 0, y: 0, width: 120, height: 60, boundElements: [] }, { key: "A", role: "node" }),
+    ftag({ id: "fb", type: "diamond", x: 0, y: 200, width: 120, height: 60, boundElements: [] }, { key: "B", role: "node" }),
+    ftag({ id: "f1", type: "arrow", x: 0, y: 0, width: 1, height: 1, points: [[0, 0], [0, 1]], startBinding: { elementId: "fa" }, endBinding: { elementId: "fb" } }, { key: "A->B#1", role: "edge" }),
+    ftag({ id: "f2", type: "arrow", x: 0, y: 0, width: 1, height: 1, points: [[0, 0], [0, 1]], startBinding: { elementId: "fb" }, endBinding: { elementId: "fa" } }, { key: "B->A#1", role: "edge" }),
+  ];
+  const out = mergeDiagram(drawn(), fresh).filter((e) => !e.isDeleted);
+  assert.equal(out.find((e) => e.id === "ab").points.length, 2, "kept link untouched");
+  assert.equal(out.find((e) => e.id === "f2").points.length, 3, "new link between the same pair bows");
+  // Rounding a square box, or squaring a stadium, changes its Mermaid shape.
+  const els = drawn().map((e) => (e.id === "a" ? { ...e, roundness: { type: 3 } } : e));
+  assert.match(canvasToCode(els, "d1").source, /A\(Start\)/);
+});

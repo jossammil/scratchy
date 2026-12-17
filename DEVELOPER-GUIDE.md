@@ -182,7 +182,12 @@ handler. `controller.focusElement(id)` selects and scrolls to an element, and
 writing diagram edits back to their code. `controller.diagrams()` lists the
 Mermaid diagrams in the drawing, `controller.selectedDiagram()` gives the one the
 selection belongs to, and `controller.updateDiagram(id, code)` redraws one from
-new code, keeping what was moved by hand. `controller.set({ name })` rerenders
+new code, keeping what was moved by hand. `controller.addStep({ fromId, side,
+kind, at, diagramId })` adds a flowchart step (after a step, or at a point), and
+`paletteStep(kind)` and `dropStep(kind, clientX, clientY)` do what the palette's
+click and drop do; drops carry the type `application/x-scratchy-step`.
+`stepHandles: false` hides the **+** buttons around a selected step.
+`controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The
 existing `onChange` and R/Shiny contracts are unchanged. `window.scratchy.ctrl`

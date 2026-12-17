@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Sidebar, CaptureUpdateAction, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import { presets, restyleElements } from "./restyle.js";
+import { STEP_KINDS, STEP_MIME } from "../core/diagram/steps.js";
 import { animateSvg } from "./animate.js";
 import { toObsidian } from "./obsidian.js";
 import {
@@ -43,6 +44,9 @@ const CSS = `
 .exr-sticker-name{font-size:.7rem;line-height:1.15;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .exr-math-preview{min-height:3rem;display:flex;align-items:center;justify-content:center;padding:.5rem;border:1px dashed var(--default-border-color,#ced4da);border-radius:.5rem;background:#fff;overflow:auto}
 .exr-math-preview img{max-width:100%;height:auto}
+.exr-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.3rem}
+.exr-pane button.exr-step{display:flex;flex-direction:column;align-items:center;gap:.15rem;padding:.3rem .1rem;font-size:.68rem;line-height:1.1;cursor:grab}
+.exr-step svg{width:34px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6}
 .exr-sidebar .sidebar-triggers{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .exr-sidebar .sidebar-tab-trigger{font-size:.8rem;height:auto;padding:.3rem .55rem;width:auto}
 `;
@@ -301,6 +305,44 @@ function Style({ ctrl }) {
 
 const TWO_WAY_TYPES = new Set(["flowchart"]);
 
+// Small outlines of each flowchart shape, drawn in a 34 × 22 box.
+const STEP_ICONS = {
+  process: <rect x="3" y="3" width="28" height="16" />,
+  decision: <path d="M17 2 32 11 17 20 2 11Z" />,
+  terminal: <rect x="3" y="3" width="28" height="16" rx="8" />,
+  data: <path d="M8 3h24l-6 16H2Z" />,
+  database: <path d="M5 6c0-4 24-4 24 0v10c0 4-24 4-24 0ZM5 6c0 4 24 4 24 0" />,
+  subroutine: <path d="M3 3h28v16H3ZM7 3v16M27 3v16" />,
+  connector: <circle cx="17" cy="11" r="8" />,
+};
+
+function StepPalette({ ctrl }) {
+  return (
+    <>
+      <h4>Flowchart shapes</h4>
+      <div className="exr-steps" role="group" aria-label="Flowchart shapes">
+        {STEP_KINDS.map((k) => (
+          <button
+            key={k.kind}
+            type="button"
+            className="exr-step"
+            draggable
+            title={`${k.name}: click to add after the selected step, or drag onto the canvas`}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(STEP_MIME, k.kind);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+            onClick={() => ctrl.paletteStep(k.kind)}
+          >
+            <svg viewBox="0 0 34 22" aria-hidden="true">{STEP_ICONS[k.kind]}</svg>
+            {k.name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function Mermaid({ ctrl }) {
   const [code, setCode] = useState("flowchart LR\n  Data --> Sketch --> Share");
   const [target, setTarget] = useState(null);
@@ -370,8 +412,10 @@ function Mermaid({ ctrl }) {
           ? twoWay
             ? "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
             : "Editing the selected diagram. Changes to the code redraw it; changes on the canvas are not written back for this diagram type."
-          : "Write Mermaid code and add it. Flowcharts stay linked to their code both ways; select a diagram to edit its code."}
+          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts stay linked to their code both ways; select one to edit its code."}
       </div>
+      <StepPalette ctrl={ctrl} />
+      <h4>Code</h4>
       <textarea
         value={code}
         spellCheck={false}

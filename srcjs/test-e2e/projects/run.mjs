@@ -6,6 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withinLimit } from "../limit.mjs";
 
 const site = path.resolve(fileURLToPath(new URL("../../../site-dist/", import.meta.url)));
 const types = {
@@ -91,7 +92,7 @@ let failed = 0,
   archiveBytes;
 async function check(name, fn) {
   try {
-    const result = await fn();
+    const result = await withinLimit(fn());
     console.log(`PASS  ${name}${result ? `: ${result}` : ""}`);
   } catch (error) {
     failed++;
@@ -1029,6 +1030,28 @@ try {
     expect(r.aNow.x === r.movedA.x && r.aNow.y === r.movedA.y, `A moved by a code edit: ${JSON.stringify(r)}`);
     expect(r.aLabel === "Gather", r.aLabel);
     expect(r.hasD && r.shareKept, JSON.stringify(r));
+  });
+  await check("a step added with the + handle joins a project's Mermaid block and survives re-layout", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const { project } = await w.projects.manager.create("Steps deck", "# Flow\n\n```mermaid\nflowchart LR\n  A[Ask] --> B[Answer]\n```\n");
+      await w.switchTo(project.nodes[0].boardId);
+      const c = w.active.ctrl;
+      const b = c.api.getSceneElements().find((e) => e.customData?.scratchy?.diagram?.key === "B" && e.type !== "text");
+      const added = await c.addStep({ fromId: b.id, kind: "terminal" });
+      await wait(900);
+      await w.flush();
+      const source = (await w.store.project(project.id)).source;
+      // Re-apply the source with an unrelated edit: the added step stays, same element.
+      await w.projects.manager.apply(project.id, source.replace("# Flow", "# Flow chart"));
+      await wait(500);
+      const still = w.active.ctrl.api.getSceneElements().find((e) => e.id === added.elementId && !e.isDeleted);
+      return { source, key: added.key, still: Boolean(still), binding: still?.customData?.scratchy?.markdown?.kind };
+    });
+    expect(/B --> Start\(\[Start\]\)/.test(r.source), r.source);
+    expect(r.still, "the added step was dropped on re-layout");
+    expect(r.binding === "mermaid", `binding ${r.binding}`);
   });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
