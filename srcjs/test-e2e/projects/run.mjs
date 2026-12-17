@@ -1042,7 +1042,7 @@ try {
       return { typed: typed.includes("```mermaid\nx\n```"), options: [...picker.options].map((o) => o.value), projectId: project.id };
     });
     expect(r.typed, "insertSnippet with a template object");
-    expect(r.options.join(",") === ",process,cycle,swimlanes,decision,timeline,org,table", r.options.join(","));
+    expect(r.options.join(",") === ",process,cycle,swimlanes,decision,timeline,org,mindmap,table", r.options.join(","));
     const nodes = await page.evaluate(async (projectId) => {
       const w = window.scratchy.workspace,
         wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1115,6 +1115,44 @@ try {
     expect(/Ben-->>Ann: Answer\n\s+Ann->>Ben: Ask/.test(r.source), r.source);
     expect(r.images === 0 && r.inFrame, `drawn natively in the slide: ${JSON.stringify(r)}`);
     expect(r.sameIds && r.order && r.aligned, JSON.stringify(r));
+  });
+  await check("a mind map on a slide is native shapes; connecting a topic to a new parent rewrites the Markdown", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const mm = "```mermaid\nmindmap\n  root((Trip))\n    Book\n      Hotel\n    Pack\n```";
+      const { project } = await w.projects.manager.create("Trip deck", `# Trip\n\n${mm}\n`);
+      await w.switchTo(project.nodes[0].boardId);
+      await wait(300);
+      const c = w.active.ctrl;
+      const els = () => c.api.getSceneElements().filter((e) => e.customData?.scratchy?.diagram);
+      const at = (role, k) => els().find((e) => e.customData.scratchy.diagram.role === role && e.customData.scratchy.diagram.key === k);
+      const hotel = at("node", "Hotel"), pack = at("node", "Pack");
+      const frameId = at("node", "root").frameId;
+      // Hotel's connector now starts at Pack.
+      const edge = at("edge", "Hotel");
+      c.api.updateScene({
+        elements: c.api.getSceneElementsIncludingDeleted().map((e) =>
+          e.id === edge.id ? { ...e, startBinding: { ...e.startBinding, elementId: pack.id }, version: e.version + 1 } : e,
+        ),
+      });
+      await wait(1200);
+      await w.flush();
+      const source = (await w.store.project(project.id)).source;
+      await w.projects.manager.apply(project.id, source.replace("# Trip", "# Road trip"));
+      await wait(600);
+      const after = { hotel: at("node", "Hotel"), pack: at("node", "Pack"), edge: at("edge", "Hotel") };
+      return {
+        source,
+        images: els().filter((e) => e.type === "image").length,
+        inFrame: Boolean(frameId) && els().every((e) => e.frameId === frameId),
+        sameIds: after.hotel?.id === hotel.id && after.pack?.id === pack.id,
+        underPack: after.edge?.startBinding?.elementId === pack.id && after.hotel.x > after.pack.x + after.pack.width,
+      };
+    });
+    expect(/Pack\n\s+Hotel\n```/.test(r.source) && /Book\n\s+Pack/.test(r.source), r.source);
+    expect(r.images === 0 && r.inFrame, `drawn natively in the slide: ${JSON.stringify(r)}`);
+    expect(r.sameIds && r.underPack, JSON.stringify(r));
   });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {

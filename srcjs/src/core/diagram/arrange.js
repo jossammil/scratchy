@@ -1,14 +1,15 @@
 // Layouts Mermaid's flowchart layout doesn't do. A flowchart asks for one with
-// a comment line, `%% scratchy-layout: cycle` or `%% scratchy-layout: lanes`,
-// which Mermaid ignores and the code editor keeps. The layout is applied to
+// a comment line, `%% scratchy-layout: cycle`, `lanes` or `tree`, which
+// Mermaid ignores and the code editor keeps. The layout is applied to
 // freshly converted elements; a drawing the user rearranged keeps its places,
 // as for any flowchart.
-import { diagramTag, routeArrow } from "./canvas.js";
+import { diagramTag, diagramsIn, routeArrow } from "./canvas.js";
+import { parseFlowchart } from "./flowchart.js";
 
 const HINT = /^\s*%%\s*scratchy-layout:\s*([\w-]+)\s*$/m;
-export const LAYOUTS = new Set(["cycle", "lanes"]);
+export const LAYOUTS = new Set(["cycle", "lanes", "tree"]);
 
-/** The layout a flowchart's code asks for ("cycle", "lanes"), or null. */
+/** The layout a flowchart's code asks for ("cycle", "lanes", "tree"), or null. */
 export function layoutHint(code) {
   const m = String(code || "").match(HINT);
   return m && LAYOUTS.has(m[1]) ? m[1] : null;
@@ -163,10 +164,105 @@ function lanes(elements, model) {
   return elements.map((e) => byId.get(e.id));
 }
 
+const TREE_X = 40,
+  TREE_Y = 70;
+
+/**
+ * Each step's first link in names its parent, as in an org chart: parents sit
+ * centred above their children, a row per level, children in link order.
+ */
+function tree(elements, model) {
+  const { byId, nodes, riders, labels } = parts(elements);
+  const keys = model.nodes.map((n) => n.key).filter((k) => nodes.has(k));
+  if (!keys.length) return elements;
+  const parent = new Map(),
+    kids = new Map(keys.map((k) => [k, []]));
+  const isAncestor = (a, b) => {
+    for (let p = parent.get(b); p; p = parent.get(p)) if (p === a) return true;
+    return false;
+  };
+  for (const e of model.edges) {
+    if (!nodes.has(e.from) || !nodes.has(e.to) || e.from === e.to || parent.has(e.to) || isAncestor(e.to, e.from)) continue;
+    parent.set(e.to, e.from);
+    kids.get(e.from).push(e.to);
+  }
+  const roots = keys.filter((k) => !parent.has(k));
+  const depth = new Map(),
+    rowH = [];
+  const visit = (k, d) => {
+    depth.set(k, d);
+    rowH[d] = Math.max(rowH[d] || 0, nodes.get(k).height);
+    for (const c of kids.get(k)) visit(c, d + 1);
+  };
+  for (const r of roots) visit(r, 0);
+  const span = new Map();
+  const spanOf = (k) => {
+    if (!span.has(k)) {
+      const cs = kids.get(k);
+      const sum = cs.reduce((s, c) => s + spanOf(c), 0) + Math.max(0, cs.length - 1) * TREE_X;
+      span.set(k, Math.max(nodes.get(k).width, sum));
+    }
+    return span.get(k);
+  };
+  const all = [...nodes.values()];
+  let left = Math.min(...all.map((e) => e.x));
+  const top = Math.min(...all.map((e) => e.y));
+  const rowY = [];
+  rowH.forEach((h, d) => (rowY[d] = d ? rowY[d - 1] + rowH[d - 1] + TREE_Y : top));
+  const place = (k, x) => {
+    const e = nodes.get(k),
+      s = spanOf(k),
+      d = depth.get(k);
+    moveTo(byId, riders, e, x + (s - e.width) / 2, rowY[d] + (rowH[d] - e.height) / 2);
+    const cs = kids.get(k);
+    const sum = cs.reduce((t, c) => t + spanOf(c), 0) + Math.max(0, cs.length - 1) * TREE_X;
+    let cx = x + (s - sum) / 2;
+    for (const c of cs) {
+      place(c, cx);
+      cx += spanOf(c) + TREE_X;
+    }
+  };
+  for (const r of roots) {
+    place(r, left);
+    left += spanOf(r) + TREE_X * 2;
+  }
+  reroute(byId, labels, () => 0);
+  return elements.map((e) => byId.get(e.id));
+}
+
 /** Applies the layout `hint` to freshly converted flowchart elements. */
 export function arrange(elements, hint, model) {
   if (!model) return elements;
   if (hint === "cycle") return cycle(elements, model);
   if (hint === "lanes") return lanes(elements, model);
+  if (hint === "tree") return tree(elements, model);
   return elements;
+}
+
+const shapeOfCode = (source) => {
+  try {
+    const m = parseFlowchart(source);
+    return JSON.stringify([m.nodes.map((n) => n.key).sort(), m.edges.map((e) => `${e.from}->${e.to}`).sort()]);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Lays tree flowchart `diagramId` out again after a change on the canvas
+ * added, removed or reconnected steps (its code was `before`). Returns the
+ * drawing's new elements, or null when there is nothing to do.
+ */
+export function rearrange(elements, diagramId, before) {
+  const d = diagramsIn(elements).get(diagramId);
+  if (!d || d.type !== "flowchart" || d.error || layoutHint(d.source) !== "tree") return null;
+  if (shapeOfCode(before) === shapeOfCode(d.source)) return null;
+  let model;
+  try {
+    model = parseFlowchart(d.source);
+  } catch {
+    return null;
+  }
+  const placed = new Map(tree(d.elements, model).map((e) => [e.id, e]));
+  return elements.map((e) => placed.get(e.id) || e);
 }

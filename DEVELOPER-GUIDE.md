@@ -194,19 +194,31 @@ selection to Excalidraw's library as a template (its elements carry
 `customData.scratchy.template`), `savedTemplates()` lists them,
 `insertTemplate(id)` adds a copy with new element and diagram IDs, and
 `removeTemplate(id)` deletes one. `controller.onLibraryChange(fn)` follows the
-library. A flowchart line `%% scratchy-layout: cycle` or `lanes` asks for those
-layouts (`srcjs/src/core/diagram/arrange.js`).
+library. A flowchart line `%% scratchy-layout: cycle`, `lanes` or `tree` asks
+for those layouts (`srcjs/src/core/diagram/arrange.js`). In a `tree` (the org
+chart template) a step has one parent: a link drawn to a step that has one
+replaces the old link (`oneParent()` in `sync.js`), and `rearrange()` lays the
+tree out again after steps are added, removed or reconnected on the canvas.
 Sequence diagrams don't use the converter's drawing: `parseSequence()`
 (`srcjs/src/core/diagram/sequence.js`) reads the code line by line and
 `layoutSequence()` (`sequence-layout.js`) draws it from the order of things
 alone, so after a canvas edit is written to the code (`sequenceToCode()`), the
-editor lays the diagram out again (`redrawSequence()`) and `mergeDiagram()`
+editor lays the diagram out again (`redrawDiagram()`) and `mergeDiagram()`
 hands sequence diagrams to `mergeSequence()`, which keeps element IDs and
-colours by key. Keys are the participant ID, `from->to#n` for messages,
+colours by key (`mergeLaidOut()` in `relayout.js`, shared with mind maps). Keys are the participant ID, `from->to#n` for messages,
 `note:<participants>#n`, `block#n` (and `block#n/k` for `else`, `and` and
 `option` lines), and `life:<participant>` for lifelines. Code the reader
 doesn't know is an `UnsupportedEdit`, and the diagram is then drawn one way by
 the converter.
+Mind maps work the same way (`mindmap.js`, `mindmap-layout.js`):
+`parseMindmap()` reads the tree from indentation, `layoutMindmap()` puts the
+branches round the central topic, and `mindmapToCode()` reads the tree back
+from the drawing (connectors give the parent, position the order of
+siblings) and moves each topic's line with the icon, class and comment lines
+under it. A topic's key is its Mermaid ID, or its text with `#2`, `#3`… for
+repeats; its connector is tagged `edge` with the same key. Parts whose tag
+carries `look` (the colours the layout gave them) take the layout's colours
+again when they move branch, unless the user recoloured them.
 `controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The

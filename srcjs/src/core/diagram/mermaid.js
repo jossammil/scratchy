@@ -6,6 +6,8 @@ import { parseFlowchart, UnsupportedEdit } from "./flowchart.js";
 import { withTag, mergeDiagram, diagramTag } from "./canvas.js";
 import { parseSequence } from "./sequence.js";
 import { layoutSequence, mergeSequence } from "./sequence-layout.js";
+import { parseMindmap } from "./mindmap.js";
+import { layoutMindmap, mergeMindmap } from "./mindmap-layout.js";
 import { diagramType } from "./sync.js";
 import { arrange, layoutHint } from "./arrange.js";
 
@@ -14,14 +16,22 @@ const newId = () =>
 
 export const newDiagramId = () => `dg_${newId().slice(0, 12)}`;
 
+// Diagram types drawn with native shapes laid out from their code alone.
+const NATIVE = {
+  sequence: { parse: parseSequence, layout: layoutSequence, merge: mergeSequence, empty: (m) => !m.participants.length },
+  mindmap: { parse: parseMindmap, layout: layoutMindmap, merge: mergeMindmap, empty: (m) => !m.nodes.length },
+};
+export const NATIVE_TYPES = new Set(Object.keys(NATIVE));
+
 /**
- * Draws a sequence diagram with native shapes, laid out from its code alone.
- * Throws UnsupportedEdit for code the sequence reader doesn't know. Doesn't
- * check the code with Mermaid: diagramFromMermaid() does that.
+ * Draws a sequence diagram or mind map with native shapes, laid out from its
+ * code alone. Throws UnsupportedEdit for code the reader doesn't know.
+ * Doesn't check the code with Mermaid: diagramFromMermaid() does that.
  */
-export function drawSequence(code, { diagramId = newDiagramId(), fontSize = 20, rev = 0 } = {}) {
-  const model = parseSequence(code);
-  if (!model.participants.length) throw new UnsupportedEdit("a diagram with no participants");
+export function drawNative(type, code, { diagramId = newDiagramId(), fontSize = 20, rev = 0 } = {}) {
+  const kind = NATIVE[type];
+  const model = kind.parse(code);
+  if (kind.empty(model)) throw new UnsupportedEdit("an empty diagram");
   const sizes = new Map();
   const measure = (text, fs) => {
     const k = `${fs}\u0001${text}`;
@@ -31,15 +41,17 @@ export function drawSequence(code, { diagramId = newDiagramId(), fontSize = 20, 
     }
     return sizes.get(k);
   };
-  const { skeleton, meta } = layoutSequence(model, { measure, fontSize, newId });
+  const { skeleton, meta } = kind.layout(model, { measure, fontSize, newId });
   return convertToExcalidrawElements(skeleton, { regenerateIds: false }).map((e) => {
     e = normalizeLinear(e);
     let m = meta.get(e.id);
     if (!m && e.containerId) m = { key: meta.get(e.containerId)?.key ?? e.id, role: "label" };
     m ||= { key: e.id, role: "decor" };
-    return withTag(e, { diagramId, syntax: "mermaid", type: "sequence", ...m, source: code, rev });
+    return withTag(e, { diagramId, syntax: "mermaid", type, ...m, source: code, rev, fontSize });
   });
 }
+
+export const drawSequence = (code, options) => drawNative("sequence", code, options);
 
 // The converter nudges an arrow's ends by half a pixel; Excalidraw wants the first point at 0,0.
 function normalizeLinear(e) {
@@ -52,30 +64,36 @@ function normalizeLinear(e) {
 }
 
 /**
- * Lays sequence diagram `diagramId` out again from the code on its tags, after
- * a change on the canvas was written to the code. Returns the drawing's new
- * elements, or null if it can't be drawn natively.
+ * Lays sequence diagram or mind map `diagramId` out again from the code on
+ * its tags, after a change on the canvas was written to the code. Returns the
+ * drawing's new elements, or null if it can't be drawn natively.
  */
-export function redrawSequence(elements, diagramId) {
+export function redrawDiagram(elements, diagramId) {
   const existing = elements.filter((e) => !e.isDeleted && diagramTag(e)?.diagramId === diagramId);
   let source = null,
+    type = null,
     rev = -1;
   for (const e of existing) {
     const t = diagramTag(e);
     if ((t.rev ?? 0) > rev && typeof t.source === "string") {
       rev = t.rev ?? 0;
       source = t.source;
+      type = t.type;
     }
   }
-  const head = existing.find((e) => diagramTag(e).role === "node");
-  const label = head && existing.find((e) => e.containerId === head.id);
+  if (!NATIVE[type]) return null;
+  let fontSize = existing.map((e) => diagramTag(e).fontSize).find(Boolean);
+  if (!fontSize) {
+    const head = existing.find((e) => diagramTag(e).role === "node");
+    fontSize = (head && existing.find((e) => e.containerId === head.id)?.fontSize) || 20;
+  }
   let fresh;
   try {
-    fresh = drawSequence(source, { diagramId, fontSize: label?.fontSize || 20, rev });
+    fresh = drawNative(type, source, { diagramId, fontSize, rev });
   } catch {
     return null;
   }
-  const merged = mergeSequence(existing, fresh);
+  const merged = NATIVE[type].merge(existing, fresh);
   const byId = new Map(merged.map((e) => [e.id, e]));
   const out = elements.map((e) => byId.get(e.id) || e);
   const seen = new Set(elements.map((e) => e.id));
@@ -89,10 +107,10 @@ export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fon
     themeVariables: { fontSize: `${fontSize}px` },
   });
   const type = diagramType(code);
-  // Mermaid has read the code above; sequence diagrams it can draw natively are drawn so.
-  if (type === "sequence") {
+  // Mermaid has read the code above; sequence diagrams and mind maps it can draw natively are drawn so.
+  if (NATIVE[type]) {
     try {
-      return { elements: drawSequence(code, { diagramId }), files: {}, type, twoWay: true };
+      return { elements: drawNative(type, code, { diagramId, fontSize }), files: {}, type, twoWay: true };
     } catch (error) {
       if (!(error instanceof UnsupportedEdit)) throw error;
     }
@@ -182,7 +200,10 @@ export async function codeToCanvas(elements, diagramId, code, { fontSize = 20, o
   // A cycle or lanes diagram that gains or loses a step is laid out again, so it stays a circle or in its lanes.
   const hint = layoutHint(code);
   if (hint && existing.length) {
-    const keys = (list) => new Set(list.filter((e) => !e.isDeleted && diagramTag(e)?.role === "node").map((e) => diagramTag(e).key));
+    // A tree is laid out again when a link changes too.
+    const roles = hint === "tree" ? ["node", "edge"] : ["node"];
+    const keys = (list) =>
+      new Set(list.filter((e) => !e.isDeleted && roles.includes(diagramTag(e)?.role)).map((e) => `${diagramTag(e).role}:${diagramTag(e).key}`));
     const before = keys(existing),
       after = keys(merged);
     if (before.size !== after.size || [...after].some((k) => !before.has(k))) {

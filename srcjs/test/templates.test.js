@@ -32,7 +32,7 @@ const arrow = (id, from, to, key) => ({
 });
 
 test("every built-in flowchart template parses, and its layout hint survives a canvas edit", () => {
-  for (const t of TEMPLATES.filter((t) => t.mermaid)) {
+  for (const t of TEMPLATES.filter((t) => t.mermaid?.startsWith("flowchart"))) {
     const m = parseFlowchart(t.mermaid);
     assert.ok(m.nodes.length >= 3, `${t.id} has nodes`);
     assert.deepEqual(m.opaque, [], `${t.id} has nothing this editor can't read`);
@@ -145,4 +145,47 @@ test("a saved template keeps what belongs to the selection and comes back as fre
   assert.ok(copy.filter((c) => c.customData?.scratchy?.diagram).every((c) => c.customData.scratchy.diagram.diagramId === "dg_new"));
   // The copy reads back as its own two-step flowchart.
   assert.deepEqual(modelFromCanvas(copy, "dg_new").model.edges.map((x) => `${x.from}->${x.to}`), ["A->B"]);
+});
+
+// An org chart: Lead over Design, Build and Ops; Build over Web and Data.
+const ORG = TEMPLATES.find((t) => t.id === "org").mermaid;
+const orgDrawing = () => {
+  const keys = ["Lead", "Design", "Build", "Ops", "Web", "Data"];
+  const els = keys.flatMap((k, i) => [box(`n${k}`, k, i * 50, i * 40), label(`n${k}`, i * 50, i * 40, k)]);
+  const links = [["Lead", "Design"], ["Lead", "Build"], ["Lead", "Ops"], ["Build", "Web"], ["Build", "Data"]];
+  for (const [a, b] of links) els.push(arrow(`a${a}${b}`, `n${a}`, `n${b}`, `${a}->${b}#1`));
+  return els.map((e) => ({ ...e, customData: { scratchy: { diagram: { ...e.customData.scratchy.diagram, source: ORG } } } }));
+};
+
+test("an org chart is a tree: each level a row, parents centred over their reports", () => {
+  assert.equal(layoutHint(ORG), "tree");
+  const out = arrange(orgDrawing(), "tree", parseFlowchart(ORG));
+  const at = new Map(out.map((e) => [e.id, e]));
+  const cx = (k) => at.get(`n${k}`).x + 60,
+    y = (k) => at.get(`n${k}`).y;
+  assert.ok(y("Lead") < y("Design") && y("Design") === y("Build") && y("Build") === y("Ops") && y("Ops") < y("Web") && y("Web") === y("Data"));
+  assert.ok(cx("Design") < cx("Build") && cx("Build") < cx("Ops") && cx("Web") < cx("Data"));
+  assert.equal(cx("Build"), (cx("Web") + cx("Data")) / 2);
+  assert.ok(Math.abs(cx("Lead") - (cx("Design") + cx("Ops")) / 2) < 1);
+  // No two boxes in a row overlap; arrows follow.
+  assert.ok(at.get("nDesign").x + 120 <= at.get("nBuild").x);
+  assert.equal(at.get("aBuildWeb").startBinding.elementId, "nBuild");
+});
+
+test("in an org chart a new link to someone replaces their old one; the drawing is laid out again", async () => {
+  const { canvasToCode, syncDrawing } = await import("../src/core/diagram/sync.js");
+  const { rearrange } = await import("../src/core/diagram/arrange.js");
+  const els = [...orgDrawing(), { ...arrow("drawn", "nOps", "nWeb", "x"), customData: undefined }];
+  const out = canvasToCode(els, "d");
+  assert.ok(/Ops --[->] Web/.test(out.source) && !/Build --[->] Web/.test(out.source), out.source);
+  assert.deepEqual(out.remove, ["aBuildWeb"]);
+  const next = syncDrawing(els);
+  assert.equal(next.find((e) => e.id === "aBuildWeb").isDeleted, true);
+  const placed = rearrange(next, "d", ORG);
+  const at = new Map(placed.map((e) => [e.id, e]));
+  assert.equal(at.get("nWeb").x + 60, at.get("nOps").x + 60, "Web now sits under Ops");
+  // Outside a tree, a second link is just another link.
+  const plain = orgDrawing().map((e) => ({ ...e, customData: { scratchy: { diagram: { ...e.customData.scratchy.diagram, source: ORG.replace("    %% scratchy-layout: tree\n", "") } } } }));
+  const both = canvasToCode([...plain, { ...arrow("drawn", "nOps", "nWeb", "x"), customData: undefined }], "d");
+  assert.ok(/Ops --[->] Web/.test(both.source) && /Build --[->] Web/.test(both.source), both.source);
 });

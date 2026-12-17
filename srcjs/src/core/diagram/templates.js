@@ -1,5 +1,6 @@
-// Starting points for common diagrams. Most are Mermaid flowcharts, so they
-// stay editable both as code and on the canvas; the table is plain shapes.
+// Starting points for common diagrams. Most are Mermaid flowcharts or mind
+// maps, so they stay editable both as code and on the canvas; the table is
+// plain shapes.
 // Templates the user saves from a selection live in Excalidraw's library,
 // marked so the gallery can tell them from ordinary library items.
 
@@ -63,12 +64,31 @@ export const TEMPLATES = [
     description: "Who reports to whom",
     mermaid: [
       "flowchart TD",
+      "    %% scratchy-layout: tree",
       "    Lead[Team lead]",
       "    Lead --> Design[Design]",
       "    Lead --> Build[Engineering]",
       "    Lead --> Ops[Operations]",
       "    Build --> Web[Web]",
       "    Build --> Data[Data]",
+    ].join("\n"),
+  },
+  {
+    id: "mindmap",
+    name: "Mind map",
+    description: "Ideas branching from one topic",
+    mermaid: [
+      "mindmap",
+      "  root((Project))",
+      "    Goals",
+      "      Faster releases",
+      "      Fewer bugs",
+      "    People",
+      "      Design",
+      "      Engineering",
+      "    Risks",
+      "      Budget",
+      "    Timeline",
     ].join("\n"),
   },
   {

@@ -419,11 +419,13 @@ function Mermaid({ ctrl }) {
       <div className="exr-msg">
         {target
           ? twoWay
-            ? target.type === "sequence"
+            ? target.type === "mindmap"
+              ? "Editing the selected mind map. Changes to the code redraw it. On the canvas, edit a topic's text, drag a topic past its siblings to reorder, connect a topic to a new parent to move it, add subtopics with the + buttons or by connecting a new shape, or delete topics (their subtopics move up): the code follows."
+              : target.type === "sequence"
               ? "Editing the selected sequence diagram. Changes to the code redraw it. On the canvas, drag a participant sideways or a message, note or block up or down to reorder, edit labels, draw an arrow between two lifelines to add a message, or delete parts: the code follows."
               : "Editing the selected flowchart. Changes to the code redraw it, keeping what you moved; moving, relabelling, connecting or deleting shapes on the canvas updates the code."
             : "Editing the selected diagram. Changes to the code redraw it; changes on the canvas are not written back for this diagram type."
-          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts and sequence diagrams stay linked to their code both ways; select one to edit its code."}
+          : "Click or drag a shape to start a flowchart, or write Mermaid code and add it. Flowcharts, sequence diagrams and mind maps stay linked to their code both ways; select one to edit its code."}
       </div>
       <StepPalette ctrl={ctrl} />
       <h4>Code</h4>
@@ -578,6 +580,14 @@ const TEMPLATE_ICONS = {
     <>
       <rect x="31" y="2" width="18" height="10" /><path d="M40 12v6M12 18h56M12 18v6M40 18v6M68 18v6" />
       <rect x="3" y="24" width="18" height="10" /><rect x="31" y="24" width="18" height="10" /><rect x="59" y="24" width="18" height="10" />
+    </>
+  ),
+  mindmap: (
+    <>
+      <ellipse cx="40" cy="21" rx="11" ry="7" />
+      <path d="M51 19l9-8M51 23l9 8M29 19l-9-8M29 23l-9 8" />
+      <rect x="60" y="6" width="16" height="8" rx="4" /><rect x="60" y="28" width="16" height="8" rx="4" />
+      <rect x="4" y="6" width="16" height="8" rx="4" /><rect x="4" y="28" width="16" height="8" rx="4" />
     </>
   ),
   table: (

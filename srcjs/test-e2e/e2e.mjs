@@ -293,6 +293,115 @@ await check("sequence diagrams: dragging a participant or a message reorders the
   return `${src.split("\n").length} lines`;
 });
 
+// Screen points on diagram parts, and real mouse drags, for the checks below.
+const partOf = (role, key) =>
+  page.evaluate(([role, key]) => {
+    const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
+    const e = c.api.getSceneElements().find((x) => x.customData?.scratchy?.diagram?.role === role && x.customData.scratchy.diagram.key === key);
+    const at = (px, py) => [(px + s.scrollX) * z + s.offsetLeft, (py + s.scrollY) * z + s.offsetTop];
+    const [sx, sy] = at(e.x + 8, e.y + e.height / 2);
+    const [cx, cy] = at(e.x + e.width / 2, e.y + e.height / 2);
+    const [ex] = at(e.x + e.width - 8, 0);
+    return { id: e.id, x: e.x, y: e.y, w: e.width, h: e.height, sx, sy, cx, cy, ex, z };
+  }, [role, key]);
+const mouseDrag = async (x1, y1, x2, y2) => {
+  await page.mouse.move(x1, y1);
+  await page.mouse.down();
+  await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 5 });
+  await page.mouse.move(x2, y2, { steps: 5 });
+  await page.mouse.up();
+};
+const sourceOf = (type) => page.evaluate((type) => window.scratchy.ctrl.diagrams().find((d) => d.type === type)?.source, type);
+// Waits for the first diagram's code to match `re`; says what the code was if it never does.
+const codeMatches = async (re, what) => {
+  try {
+    await page.waitForFunction((src) => new RegExp(src).test(window.scratchy.ctrl.diagrams()[0].source), re.source, { timeout: 5000 });
+  } catch {
+    const d = await page.evaluate(() => window.scratchy.ctrl.diagrams()[0]);
+    const loose = await page.evaluate(() =>
+      window.scratchy.ctrl.api
+        .getSceneElements()
+        .filter((e) => e.type === "arrow" && e.customData?.scratchy?.diagram?.role !== "edge")
+        .map((e) => [e.startBinding?.elementId ?? null, e.endBinding?.elementId ?? null, e.customData?.scratchy?.diagram?.key ?? null]),
+    );
+    throw new Error(`${what}: the code is ${JSON.stringify(d?.source)}${d?.error ? ` (${d.error})` : ""}; loose arrows ${JSON.stringify(loose)}`);
+  }
+};
+
+await check("mind maps: native topics; dragging, connecting and + edit the code", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await page.evaluate(() =>
+    window.scratchy.ctrl.mermaid("mindmap\n  root((Plan))\n    Goals\n      Fast\n      Safe\n    Risks\n      Budget\n    Timeline"),
+  );
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.twoWay, null, { timeout: 15000 });
+  await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
+  const drawn = await page.evaluate(() => window.scratchy.ctrl.api.getSceneElements().filter((e) => e.customData?.scratchy?.diagram).map((e) => e.type));
+  expect(!drawn.includes("image") && drawn.filter((t) => t === "arrow").length === 6, `native shapes: ${drawn}`);
+  // Fast below Safe.
+  const fast = await partOf("node", "Fast"),
+    safe = await partOf("node", "Safe");
+  await page.mouse.click(5, 5);
+  await mouseDrag(fast.sx, fast.sy, fast.sx, fast.sy + (safe.y - fast.y + safe.h) * fast.z);
+  await codeMatches(/Safe\n\s+Fast/, "Fast dragged below Safe");
+  const kept = await partOf("node", "Fast"),
+    safeNow = await partOf("node", "Safe");
+  expect(kept.id === fast.id && kept.y > safeNow.y && Math.abs(safeNow.y - fast.y) < 1, `Fast keeps its element and the two swap places: ${JSON.stringify([fast.y, safe.y, kept.y, safeNow.y])}`);
+  // An arrow from Timeline to Risks moves Risks, and Budget with it, under Timeline.
+  const timeline = await partOf("node", "Timeline"),
+    risks = await partOf("node", "Risks");
+  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  // Timeline is on the left, where the arrow tool's panel opens: start from its right-hand end.
+  await mouseDrag(timeline.ex, timeline.sy, risks.sx, risks.sy);
+  await codeMatches(/Timeline\n\s+Risks\n\s+Budget/, "an arrow from Timeline to Risks");
+  const edge = await page.evaluate(() => {
+    const els = window.scratchy.ctrl.api.getSceneElements();
+    const e = els.filter((x) => x.customData?.scratchy?.diagram?.role === "edge" && x.customData.scratchy.diagram.key === "Risks");
+    const t = els.find((x) => x.customData?.scratchy?.diagram?.role === "node" && x.customData.scratchy.diagram.key === "Timeline");
+    return { n: e.length, stroke: e[0]?.strokeColor, look: e[0]?.customData.scratchy.diagram.look?.strokeColor, from: e[0]?.startBinding?.elementId === t.id };
+  });
+  expect(edge.n === 1 && edge.from && edge.stroke === edge.look, `one connector, from Timeline, in the branch colour: ${JSON.stringify(edge)}`);
+  // "+" on Safe adds a subtopic.
+  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "selection" }));
+  const safe2 = await partOf("node", "Safe");
+  await page.mouse.click(safe2.cx, safe2.cy);
+  await page.getByRole("button", { name: "Add a subtopic to the right" }).click();
+  await codeMatches(/Safe\n\s+\[Topic\]/, "+ on Safe");
+  const src = await sourceOf("mindmap");
+  expect(src === "mindmap\n  root((Plan))\n    Goals\n      Safe\n        [Topic]\n      Fast\n    Timeline\n      Risks\n        Budget", src);
+  // Mermaid reads the code the canvas wrote, and the Mermaid tab says the map is linked both ways.
+  await page.evaluate(async () => {
+    const c = window.scratchy.ctrl, d = c.diagrams()[0];
+    await c.updateDiagram(d.diagramId, d.source);
+  });
+  await openTab("mermaid");
+  await page.locator(".exr-msg", { hasText: "Editing the selected mind map" }).waitFor({ timeout: 5000 });
+  return `${src.split("\n").length} lines`;
+});
+
+await check("org charts: a link drawn to someone replaces their old one, and the chart is laid out again", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await page.evaluate(() => window.scratchy.ctrl.template("org"));
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.twoWay, null, { timeout: 15000 });
+  await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
+  const ops = await partOf("node", "Ops"),
+    web = await partOf("node", "Web");
+  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  await mouseDrag(ops.sx, ops.sy, web.sx, web.sy);
+  await codeMatches(/Ops --> Web/, "an arrow from Ops to Web");
+  const src = await sourceOf("flowchart");
+  expect(!/Build --> Web/.test(src), src);
+  const placed = await page.evaluate(() => {
+    const els = window.scratchy.ctrl.api.getSceneElements();
+    const at = (k) => els.find((e) => e.customData?.scratchy?.diagram?.role === "node" && e.customData.scratchy.diagram.key === k);
+    const edges = els.filter((e) => e.type === "arrow" && e.customData?.scratchy?.diagram?.key?.endsWith("->Web#1"));
+    const mid = (e) => e.x + e.width / 2;
+    return { web: mid(at("Web")), ops: mid(at("Ops")), below: at("Web").y > at("Ops").y, edges: edges.map((e) => e.customData.scratchy.diagram.key) };
+  });
+  expect(Math.abs(placed.web - placed.ops) < 1 && placed.below, `Web sits under Operations: ${JSON.stringify(placed)}`);
+  expect(placed.edges.length === 1 && placed.edges[0] === "Ops->Web#1", `one link to Web: ${placed.edges}`);
+  return src.split("\n").length + " lines";
+});
+
 await check("exports PNG and SVG", async () => {
   await openTab("export");
   const png = await download("PNG");

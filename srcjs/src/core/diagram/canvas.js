@@ -9,6 +9,7 @@
 // moved or styled stays put.
 
 import { mergeSequence } from "./sequence-layout.js";
+import { mergeMindmap } from "./mindmap-layout.js";
 
 export const diagramTag = (e) => e?.customData?.scratchy?.diagram || null;
 
@@ -262,9 +263,10 @@ const median = (xs) => {
  * places a diagram that has nothing to keep. Returns the diagram's elements.
  */
 export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = null, frameId, groupIds = [] } = {}) {
-  // Sequence diagrams drawn natively are laid out from their order, not merged by position.
-  if (fresh.some((e) => diagramTag(e)?.type === "sequence" && diagramTag(e).role === "node"))
-    return mergeSequence(existing, fresh, { decorate, origin, frameId, groupIds });
+  // Sequence diagrams and mind maps are laid out from their code, not merged by position.
+  const native = fresh.find((e) => diagramTag(e)?.role === "node")?.customData.scratchy.diagram.type;
+  if (native === "sequence") return mergeSequence(existing, fresh, { decorate, origin, frameId, groupIds });
+  if (native === "mindmap") return mergeMindmap(existing, fresh, { decorate, origin, frameId, groupIds });
   const live = existing.filter((e) => !e.isDeleted),
     exById = new Map(live.map((e) => [e.id, e])),
     frById = new Map(fresh.map((e) => [e.id, e]));

@@ -26,7 +26,7 @@ import {
   blockDiagramId,
 } from "../presentations/layout.js";
 import { diagramsIn, diagramTag, retag } from "../../core/diagram/canvas.js";
-import { canvasToCode } from "../../core/diagram/sync.js";
+import { canvasToCode, dropArrows } from "../../core/diagram/sync.js";
 
 const tick = () => new Promise(requestAnimationFrame);
 // The hash projectScene stores on Mermaid elements (FNV-1a, base 36).
@@ -267,6 +267,7 @@ export class ProjectManager {
         let code = diagramsIn(scene.elements).get(id)?.source;
         if (result?.source) {
           scene.elements = retag(scene.elements, id, { source: result.source, assign: result.assign });
+          if (result.remove?.length) scene.elements = dropArrows(scene.elements, result.remove);
           code = result.source;
         }
         if (typeof code === "string" && code !== b.text) source = setBlockText(source, node.id, b.id, code);
