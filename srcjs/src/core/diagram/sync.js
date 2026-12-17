@@ -5,6 +5,9 @@ import { diagramsIn, diagramTag, modelFromCanvas, retag } from "./canvas.js";
 import { parseFlowchart, patchFlowchart, plainModel, sameModel, UnsupportedEdit } from "./flowchart.js";
 import { parseSequence, sequenceToCode } from "./sequence.js";
 import { parseMindmap, mindmapToCode } from "./mindmap.js";
+import { parseClass, classToCode } from "./class.js";
+import { parseEr, erToCode } from "./er.js";
+import { parseState, stateToCode } from "./state.js";
 import { layoutHint } from "./arrange.js";
 
 /** Which kind of Mermaid diagram some code is, from its first keyword. */
@@ -32,9 +35,9 @@ export function diagramType(code) {
 }
 
 /** Diagram types whose drawing edits are written back to the code. */
-export const TWO_WAY = new Set(["flowchart", "sequence", "mindmap"]);
+export const TWO_WAY = new Set(["flowchart", "sequence", "mindmap", "class", "er", "state"]);
 /** Diagram types that steps from the shape palette and the "+" handles join. */
-export const STEPPED = new Set(["flowchart", "mindmap"]);
+export const STEPPED = new Set(["flowchart", "mindmap", "class", "er", "state"]);
 /** Diagram types laid out again from their code after a change on the canvas. */
 export const RELAID = new Set(["sequence", "mindmap"]);
 
@@ -42,6 +45,9 @@ export const RELAID = new Set(["sequence", "mindmap"]);
 const NATIVE = {
   sequence: { parse: parseSequence, toCode: sequenceToCode },
   mindmap: { parse: parseMindmap, toCode: mindmapToCode },
+  class: { parse: parseClass, toCode: classToCode },
+  er: { parse: parseEr, toCode: erToCode },
+  state: { parse: parseState, toCode: stateToCode },
 };
 
 const cantWrite = (error) => ({

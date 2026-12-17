@@ -30,7 +30,7 @@ function handlesFor(api) {
     h = e.height * z;
   return {
     id: e.id,
-    what: t.type === "mindmap" ? "subtopic" : "connected step",
+    what: { mindmap: "subtopic", class: "connected class", er: "connected entity", state: "connected state" }[t.type] || "connected step",
     at: {
       up: [left + w / 2, top - TOP_OFFSET],
       right: [left + w + OFFSET, top + h / 2],

@@ -260,16 +260,15 @@ export function mount(el, opts = {}) {
             roundness: plan.kind.round ? { type: 3 } : plan.kind.type === "diamond" ? { type: 2 } : null,
             groupIds: plan.groupIds,
             frameId: plan.frameId,
-            // A mind map topic's outline may be transparent; its text never is.
-            label: { text: plan.label, fontSize: 20, ...(plan.tag.type === "mindmap" ? { strokeColor: "#1e1e1e" } : {}) },
+            // A mind map topic's outline may be transparent; its text never is. A choice has no text.
+            ...(plan.label ? { label: { text: plan.label, fontSize: 20, ...(plan.tag.type === "mindmap" ? { strokeColor: "#1e1e1e" } : {}) } } : {}),
           },
         ],
         { regenerateIds: true },
       );
       const { shape: _s, elementType: _t, ...labelTag } = plan.tag;
-      const node = withTag(shape, plan.tag),
-        label = withTag(text, { ...labelTag, role: "label" });
-      const added = [node, label];
+      const node = withTag(shape, plan.tag);
+      const added = text ? [node, withTag(text, { ...labelTag, role: "label" })] : [node];
       let from = null;
       if (plan.fromId) {
         from = all.find((e) => e.id === plan.fromId);

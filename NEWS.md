@@ -1,5 +1,15 @@
 # scratchy (development version)
 
+## Two-way class, ER and state diagrams
+
+* Mermaid class diagrams, entity relationship diagrams and state diagrams are now drawn with native shapes, laid out in ranks along the flow so links cross as little as possible. A class is a box with its name (and any `<<annotation>>` above it) and then its members, one per line; an entity shows its name and attributes the same way. A state is a rounded box showing its description; `[*]` is a filled dot where the diagram starts and a ringed one where it ends, a `<<choice>>` is a small diamond and a `<<fork>>` or `<<join>>` a black bar.
+* Arrowheads say what a relationship is: a hollow triangle for inheritance (dashed for realization), a filled diamond for composition, a hollow diamond for aggregation, an arrowhead for an association (dashed for a dependency), and crow's feet for ER cardinalities, with a dashed line for a non-identifying relationship. Class cardinalities appear in the arrow's label around its text.
+* They stay linked to their code both ways, like flowcharts: boxes stay where you drag them. Edit a box's text to rename a class or entity (it is renamed everywhere in the code) or to change its members, attributes or description; change an arrow's ends or line style to change the relationship; relabel an arrow; delete boxes or arrows; or add classes, entities and states with the **+** buttons, the shape palette or a shape connected by an arrow. Editing the code redraws the diagram, keeping what you moved.
+* The **Templates** tab has a class diagram, a data model and a state machine.
+* Code the editor can't read yet (notes, namespaces, composite states and concurrency, the word forms of ER cardinalities) is drawn one way, as before.
+* In Markdown projects, ` ```mermaid ` class, ER and state blocks on slides work the same way.
+* Diagrams the editor draws itself (sequence, mind map, class, ER and state) are now checked with Mermaid's parser rather than drawn by Mermaid first, which makes code edits quicker and stops the converter's "not found" errors in the browser console.
+
 ## Two-way mind maps and org charts
 
 * Mermaid mind maps are now drawn with native shapes instead of an image: the central topic in the middle, its branches round it clockwise in the order of the code (the first half on the right, the rest on the left), each branch in its own colour. Topic shapes follow the code: `[square]`, `(rounded)`, `((circle))`, `)cloud(`, `))bang((` and `{{hexagon}}`.
@@ -38,7 +48,7 @@
 * Editing the drawing writes back to the code: rename a shape, change its kind (rectangle, diamond, ellipse), restyle an arrow (dashed, thick, arrowheads), delete shapes or arrows, or draw a new shape and connect it with an arrow. The change is made in place, so comments, `classDef`, `style` lines and the rest of the code are left as written.
 * When a canvas change can't be written into the code (for example removing a link from a diagram that uses `linkStyle`, or lines that place several nodes at once with `&`), the tab says why and the code is left alone.
 * In Markdown projects, ` ```mermaid ` flowchart blocks work the same way: canvas edits change the block in `project.md`, and editing the block keeps the layout you arranged.
-* Other diagram types (class, state, ER) are still drawn one way: a code edit redraws them whole. Sequence diagrams and mind maps are two-way as of the sections above.
+* Other diagram types were drawn one way at first: a code edit redraws them whole. Sequence, mind map, class, ER and state diagrams are two-way as of the sections above.
 
 ## Linked boards
 

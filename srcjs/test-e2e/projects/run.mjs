@@ -1042,7 +1042,7 @@ try {
       return { typed: typed.includes("```mermaid\nx\n```"), options: [...picker.options].map((o) => o.value), projectId: project.id };
     });
     expect(r.typed, "insertSnippet with a template object");
-    expect(r.options.join(",") === ",process,cycle,swimlanes,decision,timeline,org,mindmap,table", r.options.join(","));
+    expect(r.options.join(",") === ",process,cycle,swimlanes,decision,timeline,org,mindmap,class,er,state,table", r.options.join(","));
     const nodes = await page.evaluate(async (projectId) => {
       const w = window.scratchy.workspace,
         wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1153,6 +1153,39 @@ try {
     expect(/Pack\n\s+Hotel\n```/.test(r.source) && /Book\n\s+Pack/.test(r.source), r.source);
     expect(r.images === 0 && r.inFrame, `drawn natively in the slide: ${JSON.stringify(r)}`);
     expect(r.sameIds && r.underPack, JSON.stringify(r));
+  });
+  await check("a state diagram on a slide is native shapes; renaming a state on the canvas rewrites the Markdown", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const sd = "```mermaid\nstateDiagram-v2\n  [*] --> Draft\n  Draft --> Live : publish\n  Live --> [*]\n```";
+      const { project } = await w.projects.manager.create("Flow deck", `# Flow\n\n${sd}\n`);
+      await w.switchTo(project.nodes[0].boardId);
+      await wait(300);
+      const c = w.active.ctrl;
+      const els = () => c.api.getSceneElements().filter((e) => e.customData?.scratchy?.diagram);
+      const at = (role, k) => els().find((e) => e.customData.scratchy.diagram.role === role && e.customData.scratchy.diagram.key === k);
+      const live = at("node", "Live");
+      const text = els().find((e) => e.containerId === live.id);
+      c.api.updateScene({
+        elements: c.api.getSceneElementsIncludingDeleted().map((e) =>
+          e.id === text.id ? { ...e, text: "Published", originalText: "Published", version: e.version + 1 } : e,
+        ),
+      });
+      await wait(1200);
+      await w.flush();
+      const source = (await w.store.project(project.id)).source;
+      await w.projects.manager.apply(project.id, source.replace("# Flow", "# Release flow"));
+      await wait(600);
+      return {
+        source,
+        images: els().filter((e) => e.type === "image").length,
+        start: at("node", "[*]")?.type,
+        sameId: at("node", "Live")?.id === live.id,
+      };
+    });
+    expect(/Live --> \[\*\]\n\s+Live : Published\n```/.test(r.source), r.source);
+    expect(r.images === 0 && r.start === "ellipse" && r.sameId, JSON.stringify(r));
   });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {

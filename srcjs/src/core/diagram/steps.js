@@ -20,12 +20,24 @@ export const STEP_KINDS = [
 ];
 export const stepKind = (kind) => STEP_KINDS.find((k) => k.kind === kind) || STEP_KINDS[0];
 
+const BOX_LABEL = { mindmap: "Topic", class: "NewClass", er: "ENTITY", state: "State" };
+const shapeFor = (type, k) =>
+  type === "mindmap"
+    ? topicShapeFor(k.type, k.round)
+    : type === "class"
+      ? "class"
+      : type === "er"
+        ? "entity"
+        : type === "state"
+          ? (k.kind === "decision" ? "choice" : "state")
+          : k.shape;
+
 const SIDES = { right: [1, 0], down: [0, 1], left: [-1, 0], up: [0, -1] };
 const GAP = 80;
 
 /** The way a flowchart's code says it flows, as a side: LR right, TD down… */
 export function flowSide(source) {
-  const m = /^\s*(?:flowchart|graph)\s+(TB|TD|BT|RL|LR)\b/m.exec(source || "");
+  const m = /^\s*(?:flowchart|graph|direction)\s+(TB|TD|BT|RL|LR)\b/m.exec(source || "");
   return { LR: "right", RL: "left", BT: "up" }[m?.[1]] || "down";
 }
 
@@ -52,8 +64,17 @@ export function placeStep(elements, { diagramId, fromId, side, at, kind = "proce
   const isNew = !d;
   if (isNew) diagramId = diagramId || newDiagramId();
   const source = d?.source ?? EMPTY_FLOWCHART;
-  const k = stepKind(kind);
-  label ||= d?.type === "mindmap" ? "Topic" : k.text;
+  const type = d?.type ?? "flowchart";
+  // Classes and entities are plain boxes; a state is rounded, or a choice.
+  const k =
+    type === "class" || type === "er"
+      ? stepKind("process")
+      : type === "state"
+        ? kind === "decision"
+          ? { ...stepKind("decision"), width: 60, height: 60 }
+          : { ...stepKind("process"), round: true }
+        : stepKind(kind);
+  label ||= BOX_LABEL[type] || k.text;
   // Keys already used, in the code and on the canvas.
   const taken = new Set();
   try {
@@ -63,6 +84,9 @@ export function placeStep(elements, { diagramId, fromId, side, at, kind = "proce
   }
   for (const e of live) if (diagramTag(e)?.diagramId === diagramId) taken.add(diagramTag(e).key);
   const key = keyFor(label, taken);
+  // A class or entity is known by its name, which must be new.
+  if (type === "class" || type === "er") label = key;
+  if (type === "state" && k.kind === "decision") label = "";
 
   const { width, height } = k;
   let cx, cy;
@@ -110,7 +134,7 @@ export function placeStep(elements, { diagramId, fromId, side, at, kind = "proce
     frameId: from?.frameId ?? null,
     groupIds: from ? (from.groupIds || []).filter((g) => !g.startsWith("doublecircle_")) : [],
     style,
-    tag: { diagramId, ...base, key, role: "node", shape: base.type === "mindmap" ? topicShapeFor(k.type, k.round) : k.shape, elementType: k.type },
+    tag: { diagramId, ...base, key, role: "node", shape: shapeFor(base.type, k), elementType: k.type },
   };
 }
 
