@@ -174,6 +174,30 @@ await check("Mermaid code pane follows the selected flowchart both ways", async 
   return await pane.inputValue();
 });
 
+await check("flowchart steps: palette click, + handle and drop all join the code", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await openTab("mermaid");
+  await page.locator(".exr-step", { hasText: "Start / end" }).click();
+  const code = () => page.evaluate(() => window.scratchy.ctrl.diagrams()[0]?.source || "");
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Start([Start])"), null, { timeout: 5000 });
+  await page.evaluate(() => window.scratchy.ctrl.api.toggleSidebar({ name: "scratchy", force: false }));
+  await page.getByRole("button", { name: "Add a connected step below" }).click();
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Start --> Step"), null, { timeout: 5000 });
+  // Drop a decision on the new step.
+  await page.evaluate(() => {
+    const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
+    const step = c.api.getSceneElements().find((e) => e.customData?.scratchy?.diagram?.key === "Step" && e.type !== "text");
+    const dt = new DataTransfer();
+    dt.setData("application/x-scratchy-step", "decision");
+    const at = { clientX: (step.x + step.width / 2 + s.scrollX) * z + s.offsetLeft, clientY: (step.y + step.height / 2 + s.scrollY) * z + s.offsetTop };
+    c.el.querySelector("canvas.interactive").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt, ...at }));
+  });
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams()[0]?.source.includes("Step --> Decision{Decision}"), null, { timeout: 5000 });
+  const src = await code();
+  expect(src === "flowchart TD\n    Start([Start])\n    Start --> Step\n    Step --> Decision{Decision}", src);
+  return src.split("\n").length + " lines";
+});
+
 await check("exports PNG and SVG", async () => {
   await openTab("export");
   const png = await download("PNG");

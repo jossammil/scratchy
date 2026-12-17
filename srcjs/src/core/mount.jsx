@@ -10,12 +10,15 @@ import {
   getSceneVersion,
   restore,
   serializeAsJSON,
+  convertToExcalidrawElements,
 } from "@excalidraw/excalidraw";
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
-import { diagramFromMermaid, codeToCanvas } from "./diagram/mermaid.js";
-import { syncDrawing } from "./diagram/sync.js";
-import { diagramsIn, diagramTag } from "./diagram/canvas.js";
+import { diagramFromMermaid, codeToCanvas, newDiagramId } from "./diagram/mermaid.js";
+import { syncDrawing, TWO_WAY } from "./diagram/sync.js";
+import { diagramsIn, diagramTag, withTag, routeArrow } from "./diagram/canvas.js";
+import { placeStep, nodeAt, STEP_MIME } from "./diagram/steps.js";
+import { StepHandles } from "./diagram/handles.jsx";
 import { mathToScene, mathOf } from "./math.js";
 import { ExtrasSidebar, ExtrasTrigger } from "../extras/sidebar.jsx";
 
@@ -46,7 +49,24 @@ function Editor({ opts, ctrl, onApi, onChange }) {
     };
   }, []);
   return (
-    <div className="scratchy-editor" style={{ height: "100%", width: "100%" }}>
+    <div
+      className="scratchy-editor"
+      style={{ height: "100%", width: "100%", position: "relative" }}
+      onDragOverCapture={(e) => {
+        if (e.dataTransfer?.types?.includes(STEP_MIME)) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDropCapture={(e) => {
+        const kind = e.dataTransfer?.getData(STEP_MIME);
+        if (!kind) return;
+        e.preventDefault();
+        e.stopPropagation();
+        ctrl.dropStep(kind, e.clientX, e.clientY);
+      }}
+    >
       <Excalidraw
         initialData={initialData}
         excalidrawAPI={(api) => api && onApi(api)}
@@ -73,6 +93,7 @@ function Editor({ opts, ctrl, onApi, onChange }) {
         </MainMenu>
         {extras ? <ExtrasSidebar ctrl={ctrl} cfg={extras} /> : null}
       </Excalidraw>
+      {opts.mode !== "view" && opts.diagramSync !== false && opts.stepHandles !== false ? <StepHandles ctrl={ctrl} /> : null}
     </div>
   );
 }
@@ -153,6 +174,13 @@ export function mount(el, opts = {}) {
   };
 
   const when = (fn) => async (...args) => { await ready; return fn(...args); };
+  // The flowchart new palette steps join: the selected one, else the only one.
+  const targetDiagram = () => {
+    const d = ctrl.selectedDiagram();
+    if (d && TWO_WAY.has(d.type)) return d.diagramId;
+    const all = ctrl.diagrams().filter((x) => TWO_WAY.has(x.type));
+    return all.length === 1 ? all[0].diagramId : undefined;
+  };
   const addFiles = (s) => { if (s.files && Object.keys(s.files).length) api.addFiles(Object.values(s.files)); };
 
   const ctrl = {
@@ -189,6 +217,81 @@ export function mount(el, opts = {}) {
       api.updateScene({ elements: [...existing, ...els], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
       api.scrollToContent(els, { fitToContent: false, animate: true });
       return els;
+    }),
+    /**
+     * Adds a flowchart step: after `fromId` (on `side`, or the way the
+     * diagram flows) joined by an arrow, or at `at: { x, y }` in diagram
+     * `diagramId` (a new flowchart if none). `kind` is a palette kind
+     * ("process", "decision", …). The code follows by the usual sync.
+     * Returns { diagramId, key, elementId }.
+     */
+    addStep: when((options = {}) => {
+      const all = api.getSceneElementsIncludingDeleted();
+      const plan = placeStep(all, { ...options, newDiagramId });
+      const [shape, text] = convertToExcalidrawElements(
+        [
+          {
+            type: plan.kind.type,
+            ...plan.frame,
+            ...plan.style,
+            roundness: plan.kind.round ? { type: 3 } : plan.kind.type === "diamond" ? { type: 2 } : null,
+            groupIds: plan.groupIds,
+            frameId: plan.frameId,
+            label: { text: plan.label, fontSize: 20 },
+          },
+        ],
+        { regenerateIds: true },
+      );
+      const { shape: _s, elementType: _t, ...labelTag } = plan.tag;
+      const node = withTag(shape, plan.tag),
+        label = withTag(text, { ...labelTag, role: "label" });
+      const added = [node, label];
+      let from = null;
+      if (plan.fromId) {
+        from = all.find((e) => e.id === plan.fromId);
+        const [arrow] = convertToExcalidrawElements(
+          [{ type: "arrow", x: 0, y: 0, strokeColor: from.strokeColor, strokeWidth: 2, endArrowhead: "arrow", groupIds: plan.groupIds, frameId: plan.frameId }],
+          { regenerateIds: true },
+        );
+        const routed = routeArrow(arrow, from, node);
+        added.push(routed);
+        node.boundElements = [...(node.boundElements || []), { id: routed.id, type: "arrow" }];
+        from = {
+          ...from,
+          boundElements: [...(from.boundElements || []), { id: routed.id, type: "arrow" }],
+          version: from.version + 1,
+          versionNonce: Math.floor(Math.random() * 2 ** 31),
+        };
+      }
+      api.updateScene({
+        elements: [...all.map((e) => (from && e.id === from.id ? from : e)), ...added],
+        appState: { selectedElementIds: { [node.id]: true }, selectedGroupIds: {} },
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      return { diagramId: plan.diagramId, key: plan.key, elementId: node.id };
+    }),
+    /** Adds a palette step where it was dropped (client coordinates): after the step it lands on, or as a new step. */
+    dropStep: when((kind, clientX, clientY) => {
+      const s = api.getAppState(),
+        z = s.zoom.value;
+      const x = (clientX - s.offsetLeft) / z - s.scrollX,
+        y = (clientY - s.offsetTop) / z - s.scrollY;
+      const on = nodeAt(api.getSceneElements(), x, y);
+      if (on && TWO_WAY.has(diagramTag(on).type)) return ctrl.addStep({ fromId: on.id, kind });
+      return ctrl.addStep({ kind, at: { x, y }, diagramId: targetDiagram() });
+    }),
+    /** Adds a palette step: after the selected step, or in the middle of the view. */
+    paletteStep: when((kind) => {
+      const s = api.getAppState(),
+        z = s.zoom.value;
+      const ids = Object.keys(s.selectedElementIds || {});
+      const sel = ids.length === 1 && api.getSceneElements().find((e) => e.id === ids[0]);
+      if (diagramTag(sel)?.role === "node" && TWO_WAY.has(diagramTag(sel).type)) return ctrl.addStep({ fromId: sel.id, kind });
+      return ctrl.addStep({
+        kind,
+        at: { x: s.width / 2 / z - s.scrollX, y: s.height / 2 / z - s.scrollY },
+        diagramId: targetDiagram(),
+      });
     }),
     /** Swaps a generated chart for a new version, keeping everything drawn by hand. */
     replaceChart: when((scene, chart) => {

@@ -59,7 +59,12 @@ const labelOf = (container, byId) => {
 /** The flowchart shape an element stands for, keeping the original when its type is unchanged. */
 function shapeOf(e) {
   const t = diagramTag(e);
-  if (t?.shape && t.elementType === e.type) return t.shape;
+  if (t?.shape && t.elementType === e.type) {
+    // Excalidraw's Edges control switches a box between square and rounded.
+    if (e.type === "rectangle" && (t.shape === "round" || t.shape === "stadium") && !e.roundness) return "square";
+    if (e.type === "rectangle" && t.shape === "square" && e.roundness) return "round";
+    return t.shape;
+  }
   if (e.type === "diamond") return "diamond";
   if (e.type === "ellipse") return "circle";
   return e.roundness ? "round" : "square";
@@ -113,7 +118,8 @@ export function modelFromCanvas(elements, diagramId) {
     if (t.role === "node" && SHAPE_TYPES.has(e.type)) {
       nodeByElement.set(e.id, t.key);
       taken.add(t.key);
-      nodes.push({ key: t.key, label: labelOf(e, byId), shape: shapeOf(e), elementId: e.id });
+      // A shape without a label is a bare ID in the code, which Mermaid shows as the ID.
+      nodes.push({ key: t.key, label: labelOf(e, byId) || t.key, shape: shapeOf(e), elementId: e.id });
     } else if (t.role === "group") taken.add(t.key);
   }
   const arrows = live.filter(
@@ -190,26 +196,46 @@ function boundaryPoint(e, tx, ty, gap = 6) {
   return [cx + dx * k, cy + dy * k];
 }
 
-/** A straight arrow between two shapes, bound to both. */
-export function routeArrow(arrow, from, to) {
+/**
+ * An arrow between two shapes, bound to both: straight, or bowed `bend`
+ * pixels to its left so arrows between the same two shapes don't overlap.
+ */
+export function routeArrow(arrow, from, to, bend = 0) {
   const [tx, ty] = center(to),
     [fx, fy] = center(from);
-  const [x1, y1] = boundaryPoint(from, tx, ty),
-    [x2, y2] = boundaryPoint(to, fx, fy);
+  const len = Math.hypot(tx - fx, ty - fy) || 1;
+  // The bow's middle point; ends aim at it so they leave the shapes cleanly.
+  const [mx, my] = [(fx + tx) / 2 + (-(ty - fy) / len) * bend, (fy + ty) / 2 + ((tx - fx) / len) * bend];
+  const [x1, y1] = bend ? boundaryPoint(from, mx, my) : boundaryPoint(from, tx, ty),
+    [x2, y2] = bend ? boundaryPoint(to, mx, my) : boundaryPoint(to, fx, fy);
+  const points = bend
+    ? [
+        [0, 0],
+        [mx - x1, my - y1],
+        [x2 - x1, y2 - y1],
+      ]
+    : [
+        [0, 0],
+        [x2 - x1, y2 - y1],
+      ];
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
   return {
     ...arrow,
     x: x1,
     y: y1,
-    width: Math.abs(x2 - x1),
-    height: Math.abs(y2 - y1),
-    points: [
-      [0, 0],
-      [x2 - x1, y2 - y1],
-    ],
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+    points,
+    ...(bend ? { roundness: { type: 2 } } : {}),
     startBinding: { elementId: from.id, focus: 0, gap: 6 },
     endBinding: { elementId: to.id, focus: 0, gap: 6 },
   };
 }
+
+/** How far the nth arrow (from 0) between the same two shapes bows: 0, 40, -40, 80… */
+export const bendFor = (n) => (n ? Math.ceil(n / 2) * 40 * (n % 2 ? 1 : -1) : 0);
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 const STYLE_KEYS = ["strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "strokeStyle", "roughness", "opacity"];
 
@@ -367,7 +393,31 @@ export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = nu
     if (l) out.set(l.id, { ...l, isDeleted: true });
   }
   const finalShape = (id) => out.get(idMap.get(id) || id);
-  // Links: kept ones keep their arrow, re-bound if needed; new ones are routed straight.
+  // Links: kept ones keep their arrow, re-bound if needed; new ones are
+  // routed, bowed when another arrow already joins the same two shapes.
+  const between = new Map();
+  const needsRoute = (ex, from, to) =>
+    !ex ||
+    ex.startBinding?.elementId !== from.id ||
+    ex.endBinding?.elementId !== to.id ||
+    resized.has(from.id) ||
+    resized.has(to.id);
+  for (const [k, fr] of frIndex) {
+    if (fr.type !== "arrow") continue;
+    const ex = exIndex.get(k),
+      from = finalShape(fr.startBinding?.elementId),
+      to = finalShape(fr.endBinding?.elementId);
+    if (from && to && !needsRoute(ex, from, to)) {
+      const pk = pairKey(from.id, to.id);
+      between.set(pk, (between.get(pk) || 0) + 1);
+    }
+  }
+  const nextBend = (from, to) => {
+    const pk = pairKey(from.id, to.id),
+      n = between.get(pk) || 0;
+    between.set(pk, n + 1);
+    return bendFor(n);
+  };
   for (const [k, fr] of frIndex) {
     if (fr.type !== "arrow") continue;
     const ex = exIndex.get(k),
@@ -386,21 +436,17 @@ export function mergeDiagram(existing, fresh, { decorate = (e) => e, origin = nu
       const same = linkStyleOf(ex),
         want = linkStyleOf(fr);
       arrow = keepTag({ ...ex, ...(same.stroke === want.stroke && same.head === want.head && same.tail === want.tail ? {} : look) }, fr);
-      if (
-        ex.startBinding?.elementId !== from.id ||
-        ex.endBinding?.elementId !== to.id ||
-        resized.has(from.id) ||
-        resized.has(to.id)
-      )
-        arrow = routeArrow(arrow, from, to);
-    } else arrow = routeArrow(place(fr), from, to);
+      if (needsRoute(ex, from, to)) arrow = routeArrow(arrow, from, to, nextBend(from, to));
+    } else arrow = routeArrow(place(fr), from, to, nextBend(from, to));
     out.set(arrow.id, arrow);
     idMap.set(fr.id, arrow.id);
     const exLabel = ex && labelFor(ex, exById);
     if (frLabel) {
       const id = exLabel?.id || frLabel.id;
       const base = exLabel ? keepTag(exLabel, frLabel) : place(frLabel);
-      const [mx, my] = [arrow.x + arrow.points.at(-1)[0] / 2, arrow.y + arrow.points.at(-1)[1] / 2];
+      // The label sits on the bow's middle point, or halfway along a straight arrow.
+      const mid = arrow.points.length === 3 ? arrow.points[1] : arrow.points.at(-1).map((v) => v / 2);
+      const [mx, my] = [arrow.x + mid[0], arrow.y + mid[1]];
       out.set(id, {
         ...base,
         text: frLabel.text,

@@ -1,5 +1,11 @@
 # scratchy (development version)
 
+## Flowchart steps
+
+* The **Mermaid** sidebar tab has a palette of flowchart shapes: process, decision, start/end, data, database, subroutine and connector. Click one to add it after the selected step, or to start a new flowchart; drag one onto a step to connect it after that step, or onto empty canvas to add it to the flowchart.
+* A selected flowchart step shows **+** buttons on its four sides; each adds a connected step that way. Excalidraw's own Cmd/Ctrl+arrow shortcut works too. New steps are placed clear of the shapes already there, and their code follows at once.
+* Arrows between the same two steps (a loop back, or a second link) now bow apart instead of overlapping, and switching a box between sharp and rounded edges changes its Mermaid shape.
+
 ## Two-way Mermaid flowcharts
 
 * Flowcharts added from the **Mermaid** sidebar tab stay linked to their code. Select one and the tab shows its code: typing redraws the diagram after a short pause, and shapes you moved or restyled stay where they are. New steps are placed next to their neighbours.
