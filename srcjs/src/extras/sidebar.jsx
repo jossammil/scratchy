@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Sidebar, CaptureUpdateAction, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import { presets, restyleElements } from "./restyle.js";
 import { STEP_KINDS, STEP_MIME } from "../core/diagram/steps.js";
+import { TEMPLATES } from "../core/diagram/templates.js";
 import { animateSvg } from "./animate.js";
 import { toObsidian } from "./obsidian.js";
 import {
@@ -47,6 +48,16 @@ const CSS = `
 .exr-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.3rem}
 .exr-pane button.exr-step{display:flex;flex-direction:column;align-items:center;gap:.15rem;padding:.3rem .1rem;font-size:.68rem;line-height:1.1;cursor:grab}
 .exr-step svg{width:34px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6}
+.exr-templates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.exr-pane button.exr-template{display:flex;flex-direction:column;align-items:stretch;gap:.2rem;padding:.4rem;text-align:left;line-height:1.2}
+.exr-template svg{width:100%;height:42px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.exr-template strong{font-size:.78rem}
+.exr-template small{font-size:.68rem;color:var(--color-gray-60,#868e96)}
+.exr-saved{position:relative}
+.exr-saved .exr-template{width:100%}
+.exr-saved-preview{height:52px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff;border-radius:.3rem}
+.exr-saved-preview img{max-width:100%;max-height:100%}
+.exr-pane button.exr-remove{position:absolute;top:.25rem;right:.25rem;padding:0 .35rem;line-height:1.3;font-size:.8rem;border-radius:.4rem;background:var(--island-bg-color,#fff)}
 .exr-sidebar .sidebar-triggers{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .exr-sidebar .sidebar-tab-trigger{font-size:.8rem;height:auto;padding:.3rem .55rem;width:auto}
 `;
@@ -529,6 +540,165 @@ function Equation({ ctrl }) {
   );
 }
 
+const TEMPLATE_ICONS = {
+  process: (
+    <>
+      <rect x="2" y="15" width="18" height="12" /><rect x="31" y="15" width="18" height="12" /><rect x="60" y="15" width="18" height="12" />
+      <path d="M20 21h11M49 21h11" />
+    </>
+  ),
+  cycle: (
+    <>
+      <rect x="31" y="2" width="18" height="10" /><rect x="58" y="16" width="18" height="10" />
+      <rect x="31" y="30" width="18" height="10" /><rect x="4" y="16" width="18" height="10" />
+      <path d="M49 7q12 0 15 9M64 26q-3 9-15 9M31 35q-12 0-15-9M16 16q3-9 15-9" />
+    </>
+  ),
+  swimlanes: (
+    <>
+      <rect x="2" y="2" width="76" height="19" /><rect x="2" y="21" width="76" height="19" />
+      <path d="M14 2v38" /><rect x="22" y="6" width="16" height="10" /><rect x="56" y="25" width="16" height="10" />
+      <path d="M38 11h10v19h8" />
+    </>
+  ),
+  decision: (
+    <>
+      <path d="M40 2 50 9 40 16 30 9Z" /><path d="M30 9H14v14M50 9h16v14" />
+      <rect x="5" y="23" width="18" height="10" rx="5" /><path d="M66 23 74 28 66 33 58 28Z" />
+    </>
+  ),
+  timeline: (
+    <>
+      <path d="M4 21h72" />
+      {[10, 30, 50, 70].map((x) => <circle key={x} cx={x} cy="21" r="4" />)}
+      <path d="M10 11v6M30 25v6M50 11v6M70 25v6" />
+    </>
+  ),
+  org: (
+    <>
+      <rect x="31" y="2" width="18" height="10" /><path d="M40 12v6M12 18h56M12 18v6M40 18v6M68 18v6" />
+      <rect x="3" y="24" width="18" height="10" /><rect x="31" y="24" width="18" height="10" /><rect x="59" y="24" width="18" height="10" />
+    </>
+  ),
+  table: (
+    <>
+      <rect x="6" y="3" width="68" height="36" /><path d="M6 12h68M6 21h68M6 30h68M29 3v36M52 3v36" />
+    </>
+  ),
+};
+
+// A saved template's preview, drawn once as an <img> so nothing in it can run.
+function SavedPreview({ item }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    let live = true;
+    exportToSvg({ elements: restoreElements(item.elements, null), appState: { exportBackground: false }, files: null, exportPadding: 6 })
+      .then((svg) => live && setSrc(svgDataURL(new XMLSerializer().serializeToString(svg))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [item]);
+  return <span className="exr-saved-preview">{src ? <img src={src} alt="" /> : null}</span>;
+}
+
+function Templates({ ctrl }) {
+  const [saved, setSaved] = useState(() => ctrl.savedTemplates?.() || []);
+  const [selected, setSelected] = useState(0);
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState(null);
+  useEffect(() => ctrl.onLibraryChange?.(() => setSaved(ctrl.savedTemplates())), [ctrl]);
+  useEffect(() => {
+    const api = ctrl.api;
+    if (!api?.onChange) return undefined;
+    const check = () => setSelected(Object.keys(api.getAppState().selectedElementIds || {}).length);
+    check();
+    return api.onChange(check);
+  }, [ctrl]);
+  const go = (fn) => async () => {
+    try {
+      setMsg(await fn());
+    } catch (e) {
+      setMsg({ error: e.message });
+    }
+  };
+  return (
+    <div className="exr-pane">
+      <div className="exr-msg">
+        Click a template to add it. The diagrams are Mermaid flowcharts, so you can edit them on the canvas or as code in the Mermaid tab.
+      </div>
+      <div className="exr-templates" role="group" aria-label="Templates">
+        {TEMPLATES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="exr-template"
+            title={`Add a ${t.name.toLowerCase()}`}
+            onClick={go(async () => {
+              await ctrl.template(t.id);
+              return `Added the ${t.name.toLowerCase()} template.`;
+            })}
+          >
+            <svg viewBox="0 0 80 42" aria-hidden="true">{TEMPLATE_ICONS[t.id]}</svg>
+            <strong>{t.name}</strong>
+            <small>{t.description}</small>
+          </button>
+        ))}
+      </div>
+      <h4>Your templates</h4>
+      {saved.length ? (
+        <div className="exr-templates" role="group" aria-label="Your templates">
+          {saved.map((item) => (
+            <div className="exr-saved" key={item.id}>
+              <button
+                type="button"
+                className="exr-template"
+                title={`Add “${item.name}”`}
+                onClick={go(async () => {
+                  await ctrl.insertTemplate(item.id);
+                  return `Added “${item.name}”.`;
+                })}
+              >
+                <SavedPreview item={item} />
+                <strong>{item.name}</strong>
+              </button>
+              <button
+                type="button"
+                className="exr-remove"
+                aria-label={`Remove the template “${item.name}”`}
+                title="Remove from your templates"
+                onClick={go(async () => {
+                  await ctrl.removeTemplate(item.id);
+                  return `Removed “${item.name}”.`;
+                })}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="exr-msg">Select shapes and save them here to reuse them. They are kept in the library.</div>
+      )}
+      <form
+        className="exr-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(async () => {
+            const item = await ctrl.saveTemplate(name);
+            setName("");
+            return `Saved “${item.name}”.`;
+          })();
+        }}
+      >
+        <input type="text" value={name} placeholder="Template name" aria-label="Template name" onChange={(e) => setName(e.target.value)} />
+        <button type="submit" disabled={!selected}>Save selection</button>
+      </form>
+      {msg?.error ? <div className="exr-msg exr-err" role="alert">{msg.error}</div> : msg ? <div className="exr-msg">{msg}</div> : null}
+    </div>
+  );
+}
+
 function Export({ ctrl, cfg }) {
   const [duration, setDuration] = useState(5);
   const [loop, setLoop] = useState(false);
@@ -575,7 +745,7 @@ const icon = (
 
 export function ExtrasTrigger({ cfg = {} }) {
   return <Sidebar.Trigger name={SIDEBAR} tab={cfg.stickers ? "stickers" : "people"}
-                          title="scratchy: stickers, people, styles, Mermaid, equations, exports" icon={icon} />;
+                          title="scratchy: stickers, people, styles, templates, Mermaid, equations, exports" icon={icon} />;
 }
 
 /** cfg: { stickers: base URL of the sticker libraries (or false), download(name, blob, info), fileName() }. */
@@ -583,7 +753,7 @@ export function ExtrasSidebar({ ctrl, cfg = {} }) {
   injectCss();
   const tabs = [
     cfg.stickers !== false && cfg.stickers ? ["stickers", "Stickers"] : null,
-    ["people", "People"], ["style", "Style"], ["mermaid", "Mermaid"], ["math", "Equation"], ["export", "Export"],
+    ["people", "People"], ["style", "Style"], ["templates", "Templates"], ["mermaid", "Mermaid"], ["math", "Equation"], ["export", "Export"],
   ].filter(Boolean);
   return (
     <Sidebar name={SIDEBAR} className="exr-sidebar">
@@ -596,6 +766,7 @@ export function ExtrasSidebar({ ctrl, cfg = {} }) {
         {cfg.stickers ? <Sidebar.Tab tab="stickers"><Stickers ctrl={ctrl} base={cfg.stickers} /></Sidebar.Tab> : null}
         <Sidebar.Tab tab="people"><People ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="style"><Style ctrl={ctrl} /></Sidebar.Tab>
+        <Sidebar.Tab tab="templates"><Templates ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="mermaid"><Mermaid ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="math"><Equation ctrl={ctrl} /></Sidebar.Tab>
         <Sidebar.Tab tab="export"><Export ctrl={ctrl} cfg={cfg} /></Sidebar.Tab>

@@ -1031,6 +1031,34 @@ try {
     expect(r.aLabel === "Gather", r.aLabel);
     expect(r.hasD && r.shareKept, JSON.stringify(r));
   });
+  await check("the Markdown template picker inserts a cycle that lays out as a circle on the canvas", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace;
+      const { project } = await w.projects.manager.create("Cycle deck", "# Loop\n\nHow we work.\n");
+      await w.switchTo(project.nodes[0].boardId);
+      w.projects.insertSnippet({ mermaid: "x" }); // a template object inserts its Markdown
+      const typed = document.getElementById("master-text").value;
+      const picker = document.getElementById("master-template");
+      return { typed: typed.includes("```mermaid\nx\n```"), options: [...picker.options].map((o) => o.value), projectId: project.id };
+    });
+    expect(r.typed, "insertSnippet with a template object");
+    expect(r.options.join(",") === ",process,cycle,swimlanes,decision,timeline,org,table", r.options.join(","));
+    const nodes = await page.evaluate(async (projectId) => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const p = await w.store.project(projectId);
+      const cycle = "```mermaid\nflowchart LR\n    %% scratchy-layout: cycle\n    Plan --> Do\n    Do --> Check\n    Check --> Act\n    Act --> Plan\n```";
+      await w.projects.manager.apply(projectId, p.source.replace("How we work.", `How we work.\n\n${cycle}`));
+      await wait(800);
+      return w.active.ctrl.api.getSceneElements()
+        .filter((e) => e.customData?.scratchy?.diagram?.role === "node")
+        .map((e) => [e.customData.scratchy.diagram.key, e.x + e.width / 2, e.y + e.height / 2]);
+    }, r.projectId);
+    const at = Object.fromEntries(nodes.map(([k, x, y]) => [k, { x, y }]));
+    expect(nodes.length === 4, JSON.stringify(nodes));
+    expect(Math.abs(at.Plan.x - at.Check.x) < 2 && at.Plan.y < at.Do.y && at.Check.y > at.Do.y, JSON.stringify(at));
+    expect(Math.abs(at.Do.y - at.Act.y) < 2 && at.Do.x > at.Plan.x && at.Act.x < at.Plan.x, JSON.stringify(at));
+  });
   await check("a step added with the + handle joins a project's Mermaid block and survives re-layout", async () => {
     const r = await page.evaluate(async () => {
       const w = window.scratchy.workspace,

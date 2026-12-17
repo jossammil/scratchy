@@ -19,8 +19,11 @@ import { syncDrawing, TWO_WAY } from "./diagram/sync.js";
 import { diagramsIn, diagramTag, withTag, routeArrow } from "./diagram/canvas.js";
 import { placeStep, nodeAt, STEP_MIME } from "./diagram/steps.js";
 import { StepHandles } from "./diagram/handles.jsx";
+import { templateById, tableSkeleton, selectionForTemplate, templateItem, savedTemplates, instantiate } from "./diagram/templates.js";
 import { mathToScene, mathOf } from "./math.js";
 import { ExtrasSidebar, ExtrasTrigger } from "../extras/sidebar.jsx";
+
+const randomId = () => (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^\w]/g, "").slice(0, 20);
 
 /** Scene JSON (text or object) -> { elements, appState, files }, repaired by Excalidraw. */
 export const parseScene = (scene) => restore(sceneData(scene), null, null);
@@ -143,6 +146,15 @@ export function mount(el, opts = {}) {
   let resolveReady;
   const ready = new Promise((resolve) => { resolveReady = resolve; });
   const listeners = new Set(opts.onChange ? [opts.onChange] : []);
+  // Excalidraw reports the library on load and after every change; templates read it here.
+  let library = Array.isArray(opts.libraryItems) ? opts.libraryItems : [];
+  const libraryListeners = new Set();
+  const hostLibraryChange = opts.onLibraryChange;
+  opts.onLibraryChange = (items) => {
+    library = items;
+    for (const fn of libraryListeners) fn(items);
+    return hostLibraryChange?.(items);
+  };
   let lastVersion = -1;
 
   const report = debounce((elements, appState, files) => {
@@ -327,6 +339,38 @@ export function mount(el, opts = {}) {
       const s = await diagramFromMermaid(code, { fontSize });
       return ctrl.add({ elements: s.elements, files: s.files }, { placement });
     }),
+    /**
+     * Adds a built-in template (process, cycle, swimlanes, decision, timeline,
+     * org, table) beside the drawing. Returns the new elements.
+     */
+    template: when(async (id, { fontSize = 20, placement = "right" } = {}) => {
+      const t = templateById(id);
+      if (!t) throw new Error(`There is no template called “${id}”.`);
+      if (t.mermaid) return ctrl.mermaid(t.mermaid, { fontSize, placement });
+      const elements = convertToExcalidrawElements(tableSkeleton(t.table, { groupId: randomId() }), { regenerateIds: true });
+      return ctrl.add({ elements }, { placement });
+    }),
+    /** Saves the selection to the library as a template called `name`. Returns the library item. */
+    saveTemplate: when(async (name) => {
+      const picked = selectionForTemplate(api.getSceneElements(), Object.keys(api.getAppState().selectedElementIds || {}));
+      const item = templateItem(structuredClone(picked), name, { id: randomId() });
+      await api.updateLibrary({ libraryItems: [item], merge: true, openLibraryMenu: false });
+      return item;
+    }),
+    /** Templates saved from selections: library items, newest first. */
+    savedTemplates() { return savedTemplates(library); },
+    /** Adds a copy of saved template `id` beside the drawing. Returns the new elements. */
+    insertTemplate: when((id, { placement = "right" } = {}) => {
+      const item = savedTemplates(library).find((i) => i.id === id);
+      if (!item) throw new Error("That template is no longer in the library.");
+      return ctrl.add({ elements: instantiate(item.elements, { newId: randomId, newDiagramId }) }, { placement });
+    }),
+    /** Removes saved template `id` from the library. */
+    removeTemplate: when(async (id) => {
+      await api.updateLibrary({ libraryItems: library.filter((i) => i.id !== id), merge: false });
+    }),
+    /** Calls fn(items) when the library changes; returns a function that stops it. */
+    onLibraryChange(fn) { libraryListeners.add(fn); return () => libraryListeners.delete(fn); },
     /** The diagrams in the drawing: [{ diagramId, type, source, error }]. */
     diagrams() {
       if (!api) return [];

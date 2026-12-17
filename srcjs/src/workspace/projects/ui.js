@@ -15,6 +15,7 @@ import { exportQuarto } from "../presentations/quarto.js";
 import { present } from "../presentations/presenter.js";
 import { SlideFilmstrip } from "../presentations/filmstrip.js";
 import { el, html, askText } from "../dom.js";
+import { TEMPLATES, templateById, templateMarkdown } from "../../core/diagram/templates.js";
 
 const btn = (label, action, cls) => {
   const b = el("button", label, cls);
@@ -76,6 +77,9 @@ const MASTER = html`
     <button type="button" data-insert="mermaid">Mermaid</button>
     <button type="button" data-insert="table">Table</button>
     <button type="button" data-insert="callout">Callout</button>
+    <select id="master-template" aria-label="Insert a template">
+      <option value="">Template…</option>
+    </select>
   </div>
   <p id="master-preview" role="status"></p>
   <div id="master-conflict" hidden>
@@ -183,6 +187,12 @@ export class ProjectUI {
     for (const b of this.sourceHost.querySelectorAll("[data-insert]")) {
       b.onclick = () => this.insertSnippet(b.dataset.insert);
     }
+    this.$("master-template").append(...TEMPLATES.map((t) => Object.assign(el("option", t.name), { value: t.id })));
+    this.$("master-template").onchange = (e) => {
+      const t = templateById(e.target.value);
+      e.target.value = "";
+      if (t) this.insertSnippet(t);
+    };
     this.$("master-save").onclick = () => this.saveMaster();
     this.$("master-image").onclick = () => w.pick("image/*", (file) => this.addImage(file));
     window.addEventListener(
@@ -363,6 +373,7 @@ export class ProjectUI {
     this.$("master-split-body").classList.toggle("is-split", this.splitPreview);
     if (this.splitPreview) this.scheduleSlidePreview();
   }
+  /** Inserts a snippet ("slide", "table", …) or a template at the cursor. */
   insertSnippet(kind) {
     const input = this.$("master-text");
     const snippets = {
@@ -372,7 +383,7 @@ export class ProjectUI {
       table: "\n\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n",
       callout: "\n\n> Key takeaway goes here.\n",
     };
-    const snippet = snippets[kind];
+    const snippet = typeof kind === "object" ? `\n\n${templateMarkdown(kind)}\n` : snippets[kind];
     if (!snippet) return;
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? input.value.length;

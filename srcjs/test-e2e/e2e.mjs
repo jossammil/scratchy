@@ -175,6 +175,34 @@ await check("Mermaid code pane follows the selected flowchart both ways", async 
   return await pane.inputValue();
 });
 
+await check("templates: swimlanes are shapes in lanes; a saved selection comes back as its own diagram", async () => {
+  await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
+  await openTab("templates");
+  await page.locator(".exr-template", { hasText: "Swimlanes" }).click();
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams().length === 1, null, { timeout: 15000 });
+  const lanes = await page.evaluate(() => {
+    const els = window.scratchy.ctrl.api.getSceneElements();
+    const role = (r) => els.filter((e) => e.customData?.scratchy?.diagram?.role === r);
+    return { images: els.filter((e) => e.type === "image").length, groups: role("group").map((g) => [g.x, g.width]), nodes: role("node").length };
+  });
+  expect(lanes.images === 0 && lanes.nodes === 4, `subgraphs drawn as ${JSON.stringify(lanes)}`);
+  expect(lanes.groups.length === 2 && lanes.groups[0][0] === lanes.groups[1][0] && lanes.groups[0][1] === lanes.groups[1][1], `lanes ${JSON.stringify(lanes.groups)}`);
+  // Select the diagram, save it, add a copy.
+  await page.evaluate(() => {
+    const api = window.scratchy.ctrl.api;
+    api.updateScene({ appState: { selectedElementIds: Object.fromEntries(api.getSceneElements().filter((e) => !e.containerId).map((e) => [e.id, true])) } });
+  });
+  await page.getByLabel("Template name").fill("Order flow");
+  await page.locator(".exr-sidebar button", { hasText: "Save selection" }).click();
+  await page.locator(".exr-saved .exr-template", { hasText: "Order flow" }).click();
+  await page.waitForFunction(() => window.scratchy.ctrl.diagrams().length === 2, null, { timeout: 5000 });
+  const ds = await page.evaluate(() => window.scratchy.ctrl.diagrams());
+  expect(ds[0].diagramId !== ds[1].diagramId && ds[0].source === ds[1].source, JSON.stringify(ds));
+  await page.getByRole("button", { name: "Remove the template “Order flow”" }).click();
+  await page.waitForFunction(() => window.scratchy.ctrl.savedTemplates().length === 0, null, { timeout: 5000 });
+  return `${lanes.nodes} steps in ${lanes.groups.length} lanes`;
+});
+
 await check("flowchart steps: palette click, + handle and drop all join the code", async () => {
   await page.evaluate(() => window.scratchy.ctrl.setScene({ type: "excalidraw", elements: [] }));
   await openTab("mermaid");

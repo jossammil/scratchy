@@ -187,6 +187,15 @@ kind, at, diagramId })` adds a flowchart step (after a step, or at a point), and
 `paletteStep(kind)` and `dropStep(kind, clientX, clientY)` do what the palette's
 click and drop do; drops carry the type `application/x-scratchy-step`.
 `stepHandles: false` hides the **+** buttons around a selected step.
+`controller.template(id)` adds a built-in template (`process`, `cycle`,
+`swimlanes`, `decision`, `timeline`, `org`, `table`; see
+`srcjs/src/core/diagram/templates.js`). `controller.saveTemplate(name)` saves the
+selection to Excalidraw's library as a template (its elements carry
+`customData.scratchy.template`), `savedTemplates()` lists them,
+`insertTemplate(id)` adds a copy with new element and diagram IDs, and
+`removeTemplate(id)` deletes one. `controller.onLibraryChange(fn)` follows the
+library. A flowchart line `%% scratchy-layout: cycle` or `lanes` asks for those
+layouts (`srcjs/src/core/diagram/arrange.js`).
 `controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The
@@ -238,6 +247,11 @@ from what is committed, so always commit the rebuilt files.
 - **Update Excalidraw:** change the pin in `srcjs/package.json`, `npm
   install`, `npm run build`, check `excalidraw_dependency()`'s version in
   `R/widget.R`, run every test (Mermaid and exports go through it too).
+- **Update mermaid-to-excalidraw or Mermaid:** `build.mjs` patches the
+  converter's subgraph lookup (the `mermaid-subgraph-ids` plugin) and stops
+  the build if that code changes. Check whether a new converter release finds
+  subgraphs by itself (`npm run e2e` has a swimlanes check), and remove the
+  patch if it does.
 - **Change a preset or font:** edit `R/presets.R` / `R/constants.R`, then
   `Rscript data-raw/extras-json.R` and `npm run build`.
 - **Add a sticker library:** put the `.excalidrawlib` in `inst/stickers`, add a
