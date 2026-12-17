@@ -14,8 +14,8 @@ import {
 } from "@excalidraw/excalidraw";
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
-import { diagramFromMermaid, codeToCanvas, newDiagramId } from "./diagram/mermaid.js";
-import { syncDrawing, TWO_WAY } from "./diagram/sync.js";
+import { diagramFromMermaid, codeToCanvas, newDiagramId, redrawSequence } from "./diagram/mermaid.js";
+import { syncDrawing, TWO_WAY, STEPPED } from "./diagram/sync.js";
 import { diagramsIn, diagramTag, withTag, routeArrow } from "./diagram/canvas.js";
 import { placeStep, nodeAt, STEP_MIME } from "./diagram/steps.js";
 import { StepHandles } from "./diagram/handles.jsx";
@@ -172,8 +172,15 @@ export function mount(el, opts = {}) {
     const s = api.getAppState();
     if (s.editingTextElement || s.newElement || s.selectedElementsAreBeingDragged || s.resizingElement || s.isResizing)
       return syncDiagrams();
-    const next = syncDrawing(api.getSceneElementsIncludingDeleted());
-    if (next) api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.EVENTUALLY });
+    const all = api.getSceneElementsIncludingDeleted();
+    let next = syncDrawing(all);
+    if (!next) return;
+    // A sequence diagram whose code changed is laid out again, so a dragged
+    // participant or message settles into its new place.
+    const before = diagramsIn(all);
+    for (const [id, d] of diagramsIn(next))
+      if (d.type === "sequence" && !d.error && before.get(id)?.source !== d.source) next = redrawSequence(next, id) || next;
+    api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.EVENTUALLY });
   }, 400);
 
   const onChange = (elements, appState, files) => {
@@ -189,8 +196,8 @@ export function mount(el, opts = {}) {
   // The flowchart new palette steps join: the selected one, else the only one.
   const targetDiagram = () => {
     const d = ctrl.selectedDiagram();
-    if (d && TWO_WAY.has(d.type)) return d.diagramId;
-    const all = ctrl.diagrams().filter((x) => TWO_WAY.has(x.type));
+    if (d && STEPPED.has(d.type)) return d.diagramId;
+    const all = ctrl.diagrams().filter((x) => STEPPED.has(x.type));
     return all.length === 1 ? all[0].diagramId : undefined;
   };
   const addFiles = (s) => { if (s.files && Object.keys(s.files).length) api.addFiles(Object.values(s.files)); };
@@ -289,7 +296,7 @@ export function mount(el, opts = {}) {
       const x = (clientX - s.offsetLeft) / z - s.scrollX,
         y = (clientY - s.offsetTop) / z - s.scrollY;
       const on = nodeAt(api.getSceneElements(), x, y);
-      if (on && TWO_WAY.has(diagramTag(on).type)) return ctrl.addStep({ fromId: on.id, kind });
+      if (on && STEPPED.has(diagramTag(on).type)) return ctrl.addStep({ fromId: on.id, kind });
       return ctrl.addStep({ kind, at: { x, y }, diagramId: targetDiagram() });
     }),
     /** Adds a palette step: after the selected step, or in the middle of the view. */
@@ -298,7 +305,7 @@ export function mount(el, opts = {}) {
         z = s.zoom.value;
       const ids = Object.keys(s.selectedElementIds || {});
       const sel = ids.length === 1 && api.getSceneElements().find((e) => e.id === ids[0]);
-      if (diagramTag(sel)?.role === "node" && TWO_WAY.has(diagramTag(sel).type)) return ctrl.addStep({ fromId: sel.id, kind });
+      if (diagramTag(sel)?.role === "node" && STEPPED.has(diagramTag(sel).type)) return ctrl.addStep({ fromId: sel.id, kind });
       return ctrl.addStep({
         kind,
         at: { x: s.width / 2 / z - s.scrollX, y: s.height / 2 / z - s.scrollY },
@@ -374,11 +381,13 @@ export function mount(el, opts = {}) {
     /** The diagrams in the drawing: [{ diagramId, type, source, error }]. */
     diagrams() {
       if (!api) return [];
-      return [...diagramsIn(api.getSceneElements()).values()].map(({ diagramId, type, source, error }) => ({
+      return [...diagramsIn(api.getSceneElements()).values()].map(({ diagramId, type, source, error, elements }) => ({
         diagramId,
         type,
         source,
         error,
+        // Diagrams Mermaid could only draw one way have no nodes to read back.
+        twoWay: TWO_WAY.has(type) && elements.some((e) => diagramTag(e)?.role === "node"),
       }));
     },
     /** The diagram the selection belongs to, or null. */

@@ -2,7 +2,7 @@
 // step on that side. Drawn over the canvas in the editor's own coordinates.
 import React, { useEffect, useState } from "react";
 import { diagramTag } from "./canvas.js";
-import { TWO_WAY } from "./sync.js";
+import { STEPPED } from "./sync.js";
 
 const SIDES = [
   ["up", "above"],
@@ -22,7 +22,7 @@ function handlesFor(api) {
   if (ids.length !== 1) return null;
   const e = api.getSceneElements().find((x) => x.id === ids[0]);
   const t = diagramTag(e);
-  if (!e || t?.role !== "node" || !TWO_WAY.has(t.type) || e.locked) return null;
+  if (!e || t?.role !== "node" || !STEPPED.has(t.type) || e.locked) return null;
   const z = s.zoom.value;
   const left = (e.x + s.scrollX) * z,
     top = (e.y + s.scrollY) * z,

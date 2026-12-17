@@ -196,6 +196,17 @@ selection to Excalidraw's library as a template (its elements carry
 `removeTemplate(id)` deletes one. `controller.onLibraryChange(fn)` follows the
 library. A flowchart line `%% scratchy-layout: cycle` or `lanes` asks for those
 layouts (`srcjs/src/core/diagram/arrange.js`).
+Sequence diagrams don't use the converter's drawing: `parseSequence()`
+(`srcjs/src/core/diagram/sequence.js`) reads the code line by line and
+`layoutSequence()` (`sequence-layout.js`) draws it from the order of things
+alone, so after a canvas edit is written to the code (`sequenceToCode()`), the
+editor lays the diagram out again (`redrawSequence()`) and `mergeDiagram()`
+hands sequence diagrams to `mergeSequence()`, which keeps element IDs and
+colours by key. Keys are the participant ID, `from->to#n` for messages,
+`note:<participants>#n`, `block#n` (and `block#n/k` for `else`, `and` and
+`option` lines), and `life:<participant>` for lifelines. Code the reader
+doesn't know is an `UnsupportedEdit`, and the diagram is then drawn one way by
+the converter.
 `controller.set({ name })` rerenders
 the export name without resetting the editor, and
 `exportScene(scene, { frameId })` fixes the export bounds to a frame. The

@@ -1081,6 +1081,41 @@ try {
     expect(r.still, "the added step was dropped on re-layout");
     expect(r.binding === "mermaid", `binding ${r.binding}`);
   });
+  await check("a sequence diagram on a slide is native shapes; reordering a message rewrites the Markdown", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const seq = "```mermaid\nsequenceDiagram\n    Ann->>Ben: Ask\n    Ben-->>Ann: Answer\n```";
+      const { project } = await w.projects.manager.create("Talk deck", `# Talk\n\n${seq}\n`);
+      await w.switchTo(project.nodes[0].boardId);
+      await wait(300);
+      const c = w.active.ctrl;
+      const els = () => c.api.getSceneElements().filter((e) => e.customData?.scratchy?.diagram);
+      const at = (k) => els().find((e) => e.customData.scratchy.diagram.key === k);
+      const ask = at("Ann->Ben#1"), answer = at("Ben->Ann#1");
+      const frameId = at("Ann").frameId;
+      // Drag "Ask" below "Answer".
+      c.api.updateScene({ elements: c.api.getSceneElementsIncludingDeleted().map((e) => (e.id === ask.id ? { ...e, y: answer.y + 15, version: e.version + 1 } : e)) });
+      await wait(1200);
+      await w.flush();
+      const source = (await w.store.project(project.id)).source;
+      // Re-apply with an unrelated edit: the same elements come back, laid out in the new order.
+      await w.projects.manager.apply(project.id, source.replace("# Talk", "# Small talk"));
+      await wait(600);
+      const after = { ask: at("Ann->Ben#1"), answer: at("Ben->Ann#1"), life: at("life:Ann") };
+      return {
+        source,
+        images: els().filter((e) => e.type === "image").length,
+        inFrame: Boolean(frameId) && els().every((e) => e.frameId === frameId),
+        sameIds: after.ask?.id === ask.id && after.answer?.id === answer.id,
+        order: after.answer.y < after.ask.y,
+        aligned: Math.abs(after.ask.x - after.life.x) < 1,
+      };
+    });
+    expect(/Ben-->>Ann: Answer\n\s+Ann->>Ben: Ask/.test(r.source), r.source);
+    expect(r.images === 0 && r.inFrame, `drawn natively in the slide: ${JSON.stringify(r)}`);
+    expect(r.sameIds && r.order && r.aligned, JSON.stringify(r));
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();
