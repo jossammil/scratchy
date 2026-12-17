@@ -14,9 +14,10 @@ import {
 } from "@excalidraw/excalidraw";
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
-import { diagramFromMermaid, codeToCanvas, newDiagramId, redrawSequence } from "./diagram/mermaid.js";
-import { syncDrawing, TWO_WAY, STEPPED } from "./diagram/sync.js";
+import { diagramFromMermaid, codeToCanvas, newDiagramId, redrawDiagram } from "./diagram/mermaid.js";
+import { syncDrawing, TWO_WAY, STEPPED, RELAID } from "./diagram/sync.js";
 import { diagramsIn, diagramTag, withTag, routeArrow } from "./diagram/canvas.js";
+import { rearrange } from "./diagram/arrange.js";
 import { placeStep, nodeAt, STEP_MIME } from "./diagram/steps.js";
 import { StepHandles } from "./diagram/handles.jsx";
 import { templateById, tableSkeleton, selectionForTemplate, templateItem, savedTemplates, instantiate } from "./diagram/templates.js";
@@ -175,11 +176,13 @@ export function mount(el, opts = {}) {
     const all = api.getSceneElementsIncludingDeleted();
     let next = syncDrawing(all);
     if (!next) return;
-    // A sequence diagram whose code changed is laid out again, so a dragged
-    // participant or message settles into its new place.
+    // A sequence diagram or mind map whose code changed is laid out again, so
+    // a dragged part settles into its new place; so is an org chart (a tree
+    // flowchart) that gained, lost or reconnected a step.
     const before = diagramsIn(all);
     for (const [id, d] of diagramsIn(next))
-      if (d.type === "sequence" && !d.error && before.get(id)?.source !== d.source) next = redrawSequence(next, id) || next;
+      if (before.get(id)?.source !== d.source && !d.error)
+        next = (RELAID.has(d.type) ? redrawDiagram(next, id) : rearrange(next, id, before.get(id)?.source)) || next;
     api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.EVENTUALLY });
   }, 400);
 
@@ -197,7 +200,8 @@ export function mount(el, opts = {}) {
   const targetDiagram = () => {
     const d = ctrl.selectedDiagram();
     if (d && STEPPED.has(d.type)) return d.diagramId;
-    const all = ctrl.diagrams().filter((x) => STEPPED.has(x.type));
+    // A mind map only takes new topics when it is selected.
+    const all = ctrl.diagrams().filter((x) => x.type === "flowchart");
     return all.length === 1 ? all[0].diagramId : undefined;
   };
   const addFiles = (s) => { if (s.files && Object.keys(s.files).length) api.addFiles(Object.values(s.files)); };
@@ -256,7 +260,8 @@ export function mount(el, opts = {}) {
             roundness: plan.kind.round ? { type: 3 } : plan.kind.type === "diamond" ? { type: 2 } : null,
             groupIds: plan.groupIds,
             frameId: plan.frameId,
-            label: { text: plan.label, fontSize: 20 },
+            // A mind map topic's outline may be transparent; its text never is.
+            label: { text: plan.label, fontSize: 20, ...(plan.tag.type === "mindmap" ? { strokeColor: "#1e1e1e" } : {}) },
           },
         ],
         { regenerateIds: true },
@@ -348,7 +353,7 @@ export function mount(el, opts = {}) {
     }),
     /**
      * Adds a built-in template (process, cycle, swimlanes, decision, timeline,
-     * org, table) beside the drawing. Returns the new elements.
+     * org, mindmap, table) beside the drawing. Returns the new elements.
      */
     template: when(async (id, { fontSize = 20, placement = "right" } = {}) => {
       const t = templateById(id);

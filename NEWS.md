@@ -1,5 +1,14 @@
 # scratchy (development version)
 
+## Two-way mind maps and org charts
+
+* Mermaid mind maps are now drawn with native shapes instead of an image: the central topic in the middle, its branches round it clockwise in the order of the code (the first half on the right, the rest on the left), each branch in its own colour. Topic shapes follow the code: `[square]`, `(rounded)`, `((circle))`, `)cloud(`, `))bang((` and `{{hexagon}}`.
+* They stay linked to their code both ways. Drag a topic past its siblings to reorder it, connect a topic to a new parent (draw an arrow to it, or drag the end of its connector) to move it there with its subtopics, edit a topic's text, or delete a topic (its subtopics move up a level). The code is reindented to match, and icon, class and comment lines move with their topic.
+* Add subtopics with the **+** buttons on a selected topic, the shape palette, or by drawing a shape and connecting it to a topic. Topics that change branch take the new branch's colour, unless you recoloured them.
+* Code the editor can't read yet (Markdown strings over several lines, and the `(-` `-)` shapes) is drawn one way, as before. A topic with no border can't hold brackets or line breaks, so such an edit is refused with a message.
+* The **Templates** tab has a mind map, and the org chart template is laid out as a tree (`%% scratchy-layout: tree`). In a tree, a link drawn to someone replaces their old one, and the chart is laid out again when people are added, removed or moved.
+* In Markdown projects, ` ```mermaid ` mind map blocks on slides work the same way.
+
 ## Two-way sequence diagrams
 
 * Mermaid sequence diagrams are now drawn with native shapes, not loose lines: a box and a dashed lifeline for each participant (an ellipse for an `actor`), an arrow for each message, notes, frames for `loop`, `alt`, `opt`, `par`, `critical`, `break` and `rect` blocks, activation bars, `autonumber` badges, `box` groups and the title.
@@ -29,7 +38,7 @@
 * Editing the drawing writes back to the code: rename a shape, change its kind (rectangle, diamond, ellipse), restyle an arrow (dashed, thick, arrowheads), delete shapes or arrows, or draw a new shape and connect it with an arrow. The change is made in place, so comments, `classDef`, `style` lines and the rest of the code are left as written.
 * When a canvas change can't be written into the code (for example removing a link from a diagram that uses `linkStyle`, or lines that place several nodes at once with `&`), the tab says why and the code is left alone.
 * In Markdown projects, ` ```mermaid ` flowchart blocks work the same way: canvas edits change the block in `project.md`, and editing the block keeps the layout you arranged.
-* Other diagram types (class, state, ER, mind maps) are still drawn one way: a code edit redraws them whole. Sequence diagrams are two-way as of the section above.
+* Other diagram types (class, state, ER) are still drawn one way: a code edit redraws them whole. Sequence diagrams and mind maps are two-way as of the sections above.
 
 ## Linked boards
 

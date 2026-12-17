@@ -6,6 +6,7 @@
 // out again. mergeSequence() lays a fresh drawing over the old one by key,
 // keeping element ids and the colours the user chose.
 import { diagramTag } from "./canvas.js";
+import { mergeLaidOut, corner } from "./relayout.js";
 import { arrowStyle } from "./sequence.js";
 
 const INK = "#1e1e1e",
@@ -359,13 +360,6 @@ export function layoutSequence(model, { measure, fontSize = 20, newId = randomId
 }
 
 const STYLE_KEYS = ["strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "roughness", "opacity"];
-const bump = (e) => ({
-  ...e,
-  version: (e.version || 1) + 1,
-  versionNonce: Math.floor(Math.random() * 2 ** 31),
-  updated: Date.now(),
-});
-const pick = (e, keys) => Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]]));
 
 /**
  * Lays `fresh` (a sequence diagram just drawn from its code) over `existing`
@@ -373,80 +367,11 @@ const pick = (e, keys) => Object.fromEntries(keys.filter((k) => k in e).map((k) 
  * moved so the participant row stays where it was; parts that were there
  * before keep their ids, colours and anything else the user set.
  */
-export function mergeSequence(existing, fresh, { decorate = (e) => e, origin = null, frameId, groupIds = [] } = {}) {
-  const live = existing.filter((e) => !e.isDeleted),
-    exById = new Map(live.map((e) => [e.id, e]));
-  const keyOf = (e) => {
-    const t = diagramTag(e);
-    return t && t.role !== "label" && !e.containerId ? `${t.role}:${t.key}` : null;
-  };
-  const exIndex = new Map();
-  for (const e of live) {
-    const k = keyOf(e);
-    if (k) exIndex.set(k, e);
-  }
+export function mergeSequence(existing, fresh, options = {}) {
   // The lifelines stay put when a participant's box is dragged, so they hold the diagram in place.
-  const lives = (list) => list.filter((e) => e.type === "line" && diagramTag(e)?.key?.startsWith("life:"));
-  const heads = (list) => list.filter((e) => diagramTag(e)?.role === "node");
-  const corner = (list) => (list.length ? { x: Math.min(...list.map((e) => e.x)), y: Math.min(...list.map((e) => e.y)) } : null);
-  const anchor = lives(live).length && lives(fresh).length ? lives : heads;
-  const from = corner(anchor(fresh)) || corner(fresh) || { x: 0, y: 0 },
-    to = corner(anchor(live)) || corner(live) || origin || from;
-  const dx = to.x - from.x,
-    dy = to.y - from.y;
-  const host = { frameId: frameId ?? live[0]?.frameId ?? null };
-  const place = (e) => decorate({ ...e, x: e.x + dx, y: e.y + dy, ...host, groupIds: [...new Set([...(e.groupIds || []), ...groupIds])] });
-  const out = [],
-    idMap = new Map(),
-    used = new Set();
-  const adopt = (ex, fr, keys) =>
-    bump({
-      ...fr,
-      ...pick(ex, keys),
-      id: ex.id,
-      x: fr.x + dx,
-      y: fr.y + dy,
-      groupIds: ex.groupIds,
-      frameId: ex.frameId,
-      link: ex.link ?? null,
-      locked: ex.locked,
-      version: ex.version,
-      customData: { ...ex.customData, scratchy: { ...ex.customData?.scratchy, diagram: diagramTag(fr) } },
-    });
-  for (const fr of fresh) {
-    if (fr.containerId) continue;
-    const k = keyOf(fr),
-      ex = k && exIndex.get(k);
-    if (ex && ex.type === fr.type && !used.has(ex.id)) {
-      used.add(ex.id);
-      idMap.set(fr.id, ex.id);
-      // An arrow's dashes and heads say what kind of message it is, so they come from the code.
-      const keys = fr.type === "text" ? ["strokeColor"] : STYLE_KEYS.filter((s) => !(fr.type === "arrow" && s === "strokeStyle"));
-      out.push(adopt(ex, fr, keys));
-    } else out.push(place(fr));
-  }
-  const boundText = (e) => {
-    const b = (e?.boundElements || []).find((x) => x.type === "text");
-    return b ? exById.get(b.id) : null;
-  };
-  for (const fr of fresh) {
-    if (!fr.containerId) continue;
-    const cid = idMap.get(fr.containerId) || fr.containerId;
-    const exLabel = idMap.has(fr.containerId) ? boundText(exById.get(cid)) : null;
-    if (exLabel && !used.has(exLabel.id)) {
-      used.add(exLabel.id);
-      out.push({ ...adopt(exLabel, fr, ["strokeColor"]), containerId: cid });
-    } else out.push({ ...place(fr), containerId: cid });
-  }
-  for (const e of live) if (!used.has(e.id)) out.push(bump({ ...e, isDeleted: true }));
-  const finalIds = new Set(out.map((e) => e.id));
-  const bound = new Map();
-  for (const e of out) if (!e.isDeleted && e.containerId) (bound.get(e.containerId) || bound.set(e.containerId, []).get(e.containerId)).push({ id: e.id, type: "text" });
-  return out.map((e) => {
-    if (e.isDeleted || e.type === "text") return e;
-    const own = bound.get(e.id) || [];
-    // Arrows drawn by hand to a participant stay bound to it.
-    const other = (exById.get(e.id)?.boundElements || []).filter((b) => b.type !== "text" && !finalIds.has(b.id));
-    return { ...e, boundElements: own.length || other.length ? [...own, ...other] : null };
-  });
+  const lives = (list) => corner(list.filter((e) => e.type === "line" && diagramTag(e)?.key?.startsWith("life:")));
+  const heads = (list) => corner(list.filter((e) => diagramTag(e)?.role === "node"));
+  // An arrow's dashes and heads say what kind of message it is, so they come from the code.
+  const keep = (fr) => (fr.type === "text" ? ["strokeColor"] : STYLE_KEYS);
+  return mergeLaidOut(existing, fresh, { ...options, anchors: [lives, heads], keep });
 }

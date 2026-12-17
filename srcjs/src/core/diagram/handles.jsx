@@ -30,6 +30,7 @@ function handlesFor(api) {
     h = e.height * z;
   return {
     id: e.id,
+    what: t.type === "mindmap" ? "subtopic" : "connected step",
     at: {
       up: [left + w / 2, top - TOP_OFFSET],
       right: [left + w + OFFSET, top + h / 2],
@@ -67,8 +68,8 @@ export function StepHandles({ ctrl }) {
         <button
           key={side}
           type="button"
-          title={`Add a connected step ${words}`}
-          aria-label={`Add a connected step ${words}`}
+          title={`Add a ${spot.what} ${words}`}
+          aria-label={`Add a ${spot.what} ${words}`}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();

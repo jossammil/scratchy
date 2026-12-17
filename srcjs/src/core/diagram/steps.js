@@ -3,6 +3,7 @@
 // into Excalidraw elements and the drawing-to-code sync writes the code.
 import { diagramTag, diagramsIn, keyFor } from "./canvas.js";
 import { parseFlowchart } from "./flowchart.js";
+import { topicShapeFor } from "./mindmap.js";
 
 /** The drag-and-drop type of a palette shape; its data is the step kind. */
 export const STEP_MIME = "application/x-scratchy-step";
@@ -52,7 +53,7 @@ export function placeStep(elements, { diagramId, fromId, side, at, kind = "proce
   if (isNew) diagramId = diagramId || newDiagramId();
   const source = d?.source ?? EMPTY_FLOWCHART;
   const k = stepKind(kind);
-  label ||= k.text;
+  label ||= d?.type === "mindmap" ? "Topic" : k.text;
   // Keys already used, in the code and on the canvas.
   const taken = new Set();
   try {
@@ -109,7 +110,7 @@ export function placeStep(elements, { diagramId, fromId, side, at, kind = "proce
     frameId: from?.frameId ?? null,
     groupIds: from ? (from.groupIds || []).filter((g) => !g.startsWith("doublecircle_")) : [],
     style,
-    tag: { diagramId, ...base, key, role: "node", shape: k.shape, elementType: k.type },
+    tag: { diagramId, ...base, key, role: "node", shape: base.type === "mindmap" ? topicShapeFor(k.type, k.round) : k.shape, elementType: k.type },
   };
 }
 
