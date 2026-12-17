@@ -4,6 +4,7 @@ import http from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withinLimit } from "../limit.mjs";
 
 const site = path.resolve(fileURLToPath(new URL("../../../site-dist/", import.meta.url)));
 const types = {
@@ -89,7 +90,7 @@ let failed = 0,
   archiveBytes;
 async function check(name, fn) {
   try {
-    const result = await fn();
+    const result = await withinLimit(fn());
     console.log(`PASS  ${name}${result ? `: ${result}` : ""}`);
   } catch (error) {
     failed++;
@@ -679,8 +680,18 @@ try {
     },
   );
   await check("workspace opens and searches offline after reload", async () => {
-    await page.evaluate(() => window.scratchy.workspace.flushAll());
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await withinLimit(page.evaluate(() => window.scratchy.workspace.flushAll()), 30_000).catch((e) => {
+      throw new Error(`saving the open boards: ${e.message}`);
+    });
+    expect(
+      await page.evaluate(() =>
+        Promise.race([
+          navigator.serviceWorker.ready.then(() => true),
+          new Promise((r) => setTimeout(() => r(false), 30_000)),
+        ]),
+      ),
+      "the service worker never became ready",
+    );
     await page.waitForFunction(async () => {
       const keys = await caches.keys();
       const cache = await caches.open(keys.find((k) => k.startsWith("scratchy-")));
@@ -785,10 +796,22 @@ try {
       });
     });
     await page.locator(".project-bar button", { hasText: "Detail board" }).click();
-    await page.waitForFunction(
-      (a) => window.scratchy.workspace.activeId !== a && window.scratchy.workspace.active?.board.title === "Data pipeline",
-      ids.a,
-    );
+    await page
+      .waitForFunction(
+        (a) => window.scratchy.workspace.activeId !== a && window.scratchy.workspace.active?.board.title === "Data pipeline",
+        ids.a,
+      )
+      .catch(async (e) => {
+        const state = await page.evaluate(() => {
+          const w = window.scratchy.workspace;
+          return {
+            error: w.errorMessage,
+            active: w.active?.board.title,
+            selected: Object.keys(w.active?.ctrl.api.getAppState().selectedElementIds || {}),
+          };
+        });
+        throw new Error(`detail board did not open: ${JSON.stringify(state)}; ${e.message.split("\n")[0]}`);
+      });
     const detail = await page.evaluate(() => window.scratchy.workspace.activeId);
     const linked = await page.evaluate(
       async ({ a }) => (await window.scratchy.workspace.store.board(a)).scene.elements.find((e) => e.id === "box").link,

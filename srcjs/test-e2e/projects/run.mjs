@@ -6,6 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { withinLimit } from "../limit.mjs";
 
 const site = path.resolve(fileURLToPath(new URL("../../../site-dist/", import.meta.url)));
 const types = {
@@ -91,7 +92,7 @@ let failed = 0,
   archiveBytes;
 async function check(name, fn) {
   try {
-    const result = await fn();
+    const result = await withinLimit(fn());
     console.log(`PASS  ${name}${result ? `: ${result}` : ""}`);
   } catch (error) {
     failed++;

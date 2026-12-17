@@ -14,6 +14,7 @@ import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromObsidian } from "../src/extras/obsidian.js";
+import { withinLimit } from "./limit.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const site = path.join(root, "site-dist");
@@ -42,7 +43,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 let failed = 0;
 async function check(name, fn) {
   try {
-    const r = await fn();
+    const r = await withinLimit(fn());
     if (r && r.skip) { console.log(`SKIP  ${name}: ${r.skip}`); return; }
     console.log(`PASS  ${name}${r && r !== true ? `: ${typeof r === "string" ? r : JSON.stringify(r)}` : ""}`);
   } catch (e) {
