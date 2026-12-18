@@ -10,11 +10,8 @@ export const emptyScene = () => ({
   files: {},
 });
 export const uid = () => crypto.randomUUID();
-export const normalize = (s) =>
-  String(s || "")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase();
+export { normalize } from "../core/search.js";
+export { searchBoards } from "./search.js";
 export function drawing(value) {
   const scene = typeof value === "string" ? JSON.parse(value) : structuredClone(value);
   if (!scene || !Array.isArray(scene.elements) || (scene.type && scene.type !== "excalidraw"))
@@ -34,37 +31,6 @@ export const viewport = (state) => ({
   scrollY: state.scrollY || 0,
   zoom: state.zoom?.value || 1,
 });
-export function searchBoards(boards, query) {
-  const words = normalize(query).trim().split(/\s+/).filter(Boolean);
-  return boards
-    .filter((b) => !b.deletedAt)
-    .map((b) => {
-      const title = normalize(b.title),
-        text = normalize((b.labels || []).map((t) => t.text).join(" "));
-      if (!words.every((word) => `${title} ${text}`.includes(word))) return null;
-      const matches = (b.labels || []).filter((t) =>
-        words.some((word) => normalize(t.text).includes(word)),
-      );
-      return {
-        board: b,
-        matches,
-        score: words.length
-          ? title === normalize(query).trim()
-            ? 0
-            : words.every((w) => title.includes(w))
-              ? 1
-              : 2
-          : 0,
-      };
-    })
-    .filter(Boolean)
-    .sort(
-      (a, b) =>
-        a.score - b.score ||
-        Number(b.board.pinned) - Number(a.board.pinned) ||
-        b.board.updatedAt - a.board.updatedAt,
-    );
-}
 export function folderDescendants(folders, id) {
   const found = new Set([id]);
   let changed = true;

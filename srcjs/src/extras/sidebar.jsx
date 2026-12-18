@@ -6,6 +6,7 @@ import { presets, restyleElements } from "./restyle.js";
 import { STEP_KINDS, STEP_MIME } from "../core/diagram/steps.js";
 import { TEMPLATES } from "../core/diagram/templates.js";
 import { animateSvg } from "./animate.js";
+import { terms, tier } from "../core/search.js";
 import { toObsidian } from "./obsidian.js";
 import {
   stickerIndex,
@@ -121,6 +122,10 @@ function StickerTile({ item, onInsert }) {
   );
 }
 
+// How well a sticker pack's title and description match search words (see core/search.js).
+const packTier = (words, lib, author = false) =>
+  tier(words, lib.title, `${lib.library} ${lib.description || ""}${author ? ` ${lib.author || ""}` : ""}`);
+
 function Stickers({ ctrl, base }) {
   const [libs, setLibs] = useState(null);
   const [query, setQuery] = useState("");
@@ -132,8 +137,9 @@ function Stickers({ ctrl, base }) {
 
   useEffect(() => {
     if (!libs) return;
-    const q = query.trim().toLowerCase();
-    if (!q && !activeLib) {
+    // Shared ranked matching (core/search.js): exact and prefix matches first, then typos.
+    const words = terms(query);
+    if (!words.length && !activeLib) {
       setItems([]);
       return;
     }
@@ -141,23 +147,24 @@ function Stickers({ ctrl, base }) {
     setLoading(true);
     const targetLibs = activeLib
       ? libs.filter((l) => l.library === activeLib)
-      : libs.filter(
-          (l) =>
-            `${l.title} ${l.library} ${l.description || ""}`.toLowerCase().includes(q) ||
-            (l.items || []).some((it) => it.name.toLowerCase().includes(q)),
-        );
+      : libs.filter((l) => packTier(words, l) >= 0 || (l.items || []).some((it) => tier(words, it.name) >= 0));
     Promise.all(
       targetLibs.slice(0, 6).map(async (lib) => {
         const loaded = await stickerLibraryItems(base, lib.file);
-        const libMatches = !q || `${lib.title} ${lib.library} ${lib.description || ""}`.toLowerCase().includes(q);
+        const pack = words.length ? packTier(words, lib) : 0;
+        // A sticker shown because its pack matched ranks just below the pack's own match.
         return loaded
-          .filter((it) => !q || libMatches || it.name.toLowerCase().includes(q))
-          .map((it) => ({ ...it, library: lib.library, libTitle: lib.title }));
+          .map((it) => {
+            const own = tier(words, it.name);
+            return { ...it, library: lib.library, libTitle: lib.title, tier: own >= 0 ? own : pack >= 0 ? pack + 0.5 : -1 };
+          })
+          .filter((it) => it.tier >= 0);
       }),
     )
       .then((groups) => {
         if (!cancelled) {
-          setItems(groups.flat().slice(0, 36));
+          const flat = groups.flat().map((it, i) => ({ it, i }));
+          setItems(flat.sort((a, b) => a.it.tier - b.it.tier || a.i - b.i).map((x) => x.it).slice(0, 36));
           setLoading(false);
         }
       })
@@ -183,14 +190,10 @@ function Stickers({ ctrl, base }) {
       setMsg(`Inserted ${item.name}.`);
     } catch (e) { setMsg(e.message); }
   };
-  const filteredLibs = (libs || []).filter((lib) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      `${lib.title} ${lib.library} ${lib.description || ""} ${lib.author || ""}`.toLowerCase().includes(q) ||
-      (lib.items || []).some((it) => it.name.toLowerCase().includes(q))
-    );
-  });
+  const words = terms(query);
+  const filteredLibs = (libs || []).filter(
+    (lib) => !words.length || packTier(words, lib, true) >= 0 || (lib.items || []).some((it) => tier(words, it.name) >= 0),
+  );
 
   return (
     <div className="exr-pane">

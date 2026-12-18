@@ -425,6 +425,40 @@ try {
       "folder deletion deleted or orphaned content",
     );
   });
+  await check("search allows typos and filters as chips, in All boards and the palette", async () => {
+    const title = await page.evaluate((id) => window.scratchy.workspace.boards.get(id).title, first);
+    if (!(await page.locator("#ws-collection[open]").count()))
+      await page.getByRole("button", { name: "All boards", exact: true }).first().click();
+    const box = page.getByRole("searchbox", { name: "Search boards" });
+    const count = () => page.evaluate(() => document.querySelectorAll("#ws-results article").length);
+    await box.fill("cafe retyr");
+    await page.waitForFunction(() => document.querySelectorAll("#ws-results article").length === 1);
+    expect((await page.locator("#ws-results").innerText()).includes("Café retry policy"), "typo search missed the label");
+    await box.fill("folder:research pinned");
+    await page.waitForFunction(() => document.querySelectorAll("#ws-search-chips .ws-chip").length === 2);
+    expect((await count()) === 1, `folder and pin filters: ${await count()} boards`);
+    await page.getByRole("button", { name: "Remove filter pinned" }).click();
+    expect((await box.inputValue()) === "folder:research", `chip removal left "${await box.inputValue()}"`);
+    await box.fill("folder:nowhere");
+    await page.waitForFunction(() => document.querySelectorAll("#ws-results article").length === 0);
+    await box.fill("");
+    await page.keyboard.press("Escape");
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.press(`${mod}+k`);
+    await page.locator("#ws-palette[open]").waitFor();
+    await page.locator("#ws-palette-input").fill("type:board retyr polcy");
+    await page.waitForFunction(() => document.querySelectorAll(".ws-palette-item").length >= 1);
+    const titles = await page.locator(".ws-palette-title").allInnerTexts();
+    expect(titles[0] === title, `palette typo search: ${JSON.stringify(titles)}`);
+    await page.locator("#ws-palette-input").fill("type:project");
+    await page.waitForFunction(() => document.querySelectorAll(".ws-palette-item").length >= 1);
+    const kinds = await page.locator(".ws-palette-kind").allInnerTexts();
+    expect(kinds.every((k) => /project/i.test(k)), `type:project listed ${JSON.stringify(kinds)}`);
+    // In a search box Escape first clears the text; the next one closes the palette.
+    await page.locator("#ws-palette-input").fill("");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("#ws-palette").open);
+  });
   await check("history previews and restores; clear preserves the previous drawing", async () => {
     await page.evaluate(async () => {
       const w = window.scratchy.workspace;

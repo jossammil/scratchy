@@ -14,6 +14,7 @@ import { deckSnapshot, exportPDF, exportPowerPoint } from "../presentations/expo
 import { exportQuarto } from "../presentations/quarto.js";
 import { present } from "../presentations/presenter.js";
 import { SlideFilmstrip } from "../presentations/filmstrip.js";
+import { titleMatches } from "../search.js";
 import { el, html, askText } from "../dom.js";
 import { TEMPLATES, templateById, templateMarkdown } from "../../core/diagram/templates.js";
 
@@ -630,7 +631,7 @@ export class ProjectUI {
       const boards = [...this.w.boards.values()].filter(
         (b) => b.projectId === p.id && !b.deletedAt,
       );
-      const matches = (title) => title.toLowerCase().includes(query);
+      const matches = (title) => titleMatches(query, title);
       if (query && !matches(p.title) && !boards.some((b) => matches(b.title))) continue;
       this.projectRow(tree, p, boards);
       if (!this.expanded.has(p.id) && !query) continue;
@@ -738,7 +739,7 @@ export class ProjectUI {
       return true;
     };
     const depth = (n) => (n.parentId ? 1 + depth(byId.get(n.parentId)) : 1);
-    const matches = (title) => title.toLowerCase().includes(query);
+    const matches = (title) => titleMatches(query, title);
     for (const n of p.nodes) {
       if (!visible(n) || (query && !matches(n.title) && !matches(p.title))) continue;
       const row = this.treeRow(tree, {
@@ -780,7 +781,7 @@ export class ProjectUI {
       if (this.expanded.has(f.id) || query) this.folderRows(tree, boards, query, f.id, depth + 1);
     }
     const here = boards.filter(
-      (b) => b.folderId === parent && (!query || b.title.toLowerCase().includes(query)),
+      (b) => b.folderId === parent && (!query || titleMatches(query, b.title)),
     );
     for (const b of here) {
       this.treeRow(tree, {

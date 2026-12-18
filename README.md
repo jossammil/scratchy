@@ -166,7 +166,8 @@ The same editor runs without R:
   Peeps people, the style presets, Mermaid diagrams (offline), self-drawing
   animated SVGs, and Obsidian `.excalidraw.md` files. Named board tabs, folders,
   pins and thumbnails keep drawings together; **All boards** (Cmd/Ctrl+P)
-  searches titles and text inside drawings. Version history, a 30-day trash and
+  searches titles and text inside drawings, allowing typos and filters such as
+  `in:`, `folder:`, `type:`, `pinned` and `updated:<7d`. Version history, a 30-day trash and
   workspace ZIP backups help recover work. The project explorer turns one
   Markdown document into nested canvases, edited from either side (with
   Mermaid, tables and callouts), shows them as a reorderable slide filmstrip,

@@ -1,5 +1,11 @@
 # scratchy (development version)
 
+## Better search
+
+* Search in **All boards**, the command palette, the project explorer, the slide filmstrip and the sticker sidebar now shares one set of rules. Results are ranked: an exact title first, then titles that start with what you typed (or whose words do), then titles containing every word, then boards whose drawings contain them, then typo matches. Typos are forgiven for words of four letters or more (one slip, or two for words of eight or more), including swapped letters and half-typed words, so `anlysis` finds "Analysis" and `staar` finds the star stickers.
+* **All boards** and the palette take filters, shown as chips you can remove: `in:<project>`, `folder:<name>` (subfolders included), `label:<text>` (text in the drawing), `type:board`, `type:canvas`, `type:project` or `type:command`, `pinned`, and `updated:<7d` (also `h`, `w`, `m`, `y`, `>30d` for older, or `today`). Put values with spaces in quotes: `in:"Q3 review"`.
+* The palette lists projects, so you can jump to one by name.
+
 ## Two-way diagrams from R
 
 * `exc_mermaid()` now draws diagrams the way the editor does: flowcharts, sequence diagrams, mind maps, class, ER and state diagrams come out as the same native shapes, and every element is tagged with the diagram's code in `customData$scratchy$diagram`. Open the drawing in scratchy, or show it with `excalidraw()`, and it stays linked to its code both ways, like a diagram made in the editor.
