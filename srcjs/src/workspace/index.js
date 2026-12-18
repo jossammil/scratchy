@@ -17,6 +17,7 @@ import { FolderMirror } from "./mirror.js";
 import { ChunkRunner } from "./runtime/runner.js";
 import { BoardLinks } from "./navigator.js";
 import { el, html, askText } from "./dom.js";
+import { renderFilterChips } from "./search.js";
 
 const button = (text, action, label = text) => {
   const b = el("button", text);
@@ -78,9 +79,10 @@ const SHELL = html`
       <input
         id="ws-search"
         type="search"
-        placeholder="Search titles and drawing text"
+        placeholder="Search titles and drawing text · in: folder: type: pinned updated:<7d"
         aria-label="Search boards"
       />
+      <div id="ws-search-chips" class="ws-chips" hidden></div>
       <button type="button" id="ws-open">Open file…</button>
       <button type="button" id="ws-new-full">New drawing</button>
       <button type="button" id="ws-make-deck" hidden>Create slide deck</button>
@@ -757,6 +759,15 @@ class Workspace {
     }
     await this.refresh();
   }
+  /** What the search filters know about a board (see search.js). */
+  boardFacts(b) {
+    const p = this.projects.items.find((x) => x.id === b.projectId);
+    return {
+      type: p?.managed ? "canvas" : "board",
+      project: p?.title || "My sketches",
+      folder: this.folderPath(b.folderId),
+    };
+  }
   folderPath(id) {
     const names = [],
       seen = new Set();
@@ -932,7 +943,9 @@ class Workspace {
     const results = searchBoards(
       candidates.map((b) => (this.trashView ? { ...b, deletedAt: null } : b)),
       query,
+      { facts: (b) => this.boardFacts(b) },
     );
+    renderFilterChips(this.$("ws-search-chips"), this.$("ws-search"), () => this.renderCollection());
     this.$("ws-count").textContent =
       `${results.length} ${results.length === 1 ? "board" : "boards"}${query ? " found" : ""}`;
     const grid = this.$("ws-results");

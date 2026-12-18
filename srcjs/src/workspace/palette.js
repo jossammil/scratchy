@@ -1,7 +1,8 @@
 // Command palette (Cmd/Ctrl+K): instant keyboard navigation across boards,
 // project slides, and workspace actions.
 import { el } from "./dom.js";
-import { normalize } from "./model.js";
+import { tier } from "../core/search.js";
+import { parseQuery, passes, renderFilterChips } from "./search.js";
 
 export class CommandPalette {
   constructor(workspace) {
@@ -16,7 +17,9 @@ export class CommandPalette {
     this.input.setAttribute("aria-label", "Search boards and commands");
     this.list = el("div", undefined, "ws-palette-list");
     this.list.setAttribute("role", "listbox");
-    this.dialog.append(this.input, this.list);
+    this.chips = el("div", undefined, "ws-chips");
+    this.chips.hidden = true;
+    this.dialog.append(this.input, this.chips, this.list);
     workspace.root.append(this.dialog);
     this.items = [];
     this.selected = 0;
@@ -76,13 +79,34 @@ export class CommandPalette {
       const sub = proj?.managed
         ? proj.title
         : w.folderPath(b.folderId) || proj?.title || "My sketches";
+      const labels = (b.labels || []).map((l) => l.text).join(" ");
       list.push({
         kind: proj?.managed ? "Slide" : "Board",
         title: b.title,
         subtitle: sub,
-        search: `${b.title} ${sub} ${(b.labels || []).map((l) => l.text).join(" ")}`,
+        search: `${sub} ${labels}`,
+        facts: { ...w.boardFacts(b), labels, pinned: b.pinned, updatedAt: b.updatedAt },
         boardId: b.id,
         run: () => w.switchTo(b.id),
+      });
+    }
+    return list;
+  }
+  /** One entry per project, opening its first canvas or board. */
+  projectEntries() {
+    const w = this.w,
+      list = [];
+    for (const p of w.projects.items.filter((p) => !p.deletedAt)) {
+      const boards = [...w.boards.values()].filter((b) => b.projectId === p.id && !b.deletedAt);
+      const first = p.nodes?.find((n) => w.boards.has(n.boardId))?.boardId || boards[0]?.id;
+      if (!first) continue;
+      list.push({
+        kind: "Project",
+        title: p.title,
+        subtitle: `${boards.length} ${p.managed ? (boards.length === 1 ? "canvas" : "canvases") : boards.length === 1 ? "board" : "boards"}`,
+        search: "project",
+        facts: { type: "project", project: p.title, updatedAt: p.updatedAt },
+        run: () => w.switchTo(first),
       });
     }
     return list;
@@ -208,18 +232,25 @@ export class CommandPalette {
       });
     }
     list.push(...w.links.commands());
+    list.push(...this.projectEntries());
     list.push(...this.boardEntries());
     return list;
   }
   render() {
-    const words = normalize(this.input.value).trim().split(/\s+/).filter(Boolean);
+    // Ranked by tier (exact, prefix, in title, in text, typo); ties keep the list's order.
+    const q = parseQuery(this.input.value),
+      now = Date.now();
+    renderFilterChips(this.chips, this.input, () => this.render());
     this.items = this.entries()
-      .filter((item) => {
-        if (!words.length) return true;
-        const hay = normalize(item.search || `${item.title} ${item.subtitle} ${item.kind}`);
-        return words.every((w) => hay.includes(w));
+      .map((item, i) => {
+        if (!passes(q.filters, item.facts || { type: "command" }, now)) return null;
+        const t = tier(q.terms, item.title, item.search || `${item.subtitle} ${item.kind}`);
+        return t < 0 ? null : { item, i, t };
       })
-      .slice(0, 40);
+      .filter(Boolean)
+      .sort((a, b) => a.t - b.t || a.i - b.i)
+      .slice(0, 40)
+      .map((r) => r.item);
     this.selected = Math.min(this.selected, Math.max(0, this.items.length - 1));
     this.list.replaceChildren();
     if (!this.items.length) {

@@ -2,6 +2,7 @@
 // with drag-and-drop slide reordering.
 import { el } from "../dom.js";
 import { moveNode } from "../projects/markdown.js";
+import { titleMatches } from "../search.js";
 
 export class SlideFilmstrip {
   constructor(projectUI, host) {
@@ -29,7 +30,7 @@ export class SlideFilmstrip {
       return;
     }
     const q = query.trim().toLowerCase();
-    const nodes = project.nodes.filter((n) => !q || n.title.toLowerCase().includes(q));
+    const nodes = project.nodes.filter((n) => !q || titleMatches(q, n.title));
     const sig = JSON.stringify([
       project.id,
       project.revision,

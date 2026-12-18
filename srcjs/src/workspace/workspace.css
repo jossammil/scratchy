@@ -916,6 +916,37 @@
   padding: 12px 6px;
   margin: 0;
 }
+/* Search filters (in:, folder:, type:, pinned, updated:) shown as chips */
+.ws-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1 1 100%;
+}
+.ws-chips[hidden] {
+  display: none;
+}
+.ws-palette .ws-chips {
+  margin-bottom: 8px;
+}
+.ws-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 2px 4px 2px 9px;
+  border-radius: 999px;
+  background: var(--ws-accent);
+  border: 1px solid var(--ws-border);
+}
+.ws-chip button {
+  border: 0 !important;
+  background: none !important;
+  padding: 0 5px !important;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+}
 @media (max-width: 760px) {
   .project-sidebar {
     position: absolute;

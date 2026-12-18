@@ -42,7 +42,7 @@ inst/
   quarto/, templates/   the Quarto slide format and template examples
 srcjs/                  the browser code (not in the R build)
   src/index.js          bundle entry: exports, globalThis.Scratchy
-  src/core/             mount.jsx, scene.js, export.js, mermaid.js, files.js
+  src/core/             mount.jsx, scene.js, export.js, mermaid.js, files.js, search.js
   src/extras/           sidebar.jsx, restyle.js (+ presets.json, BUILT from R), animate.js,
                         obsidian.js, assets.js (stickers, Open Peeps)
   src/bridges/          htmlwidget.js (Shiny proxy), headless.js (chromote helpers)
@@ -136,6 +136,12 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   `prompt()`.
 - `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides
   and workspace actions.
+- `search.js`: the search filters (`in:`, `folder:`, `label:`, `type:`,
+  `pinned`, `updated:`) and their chips, and `searchBoards()`, on top of the
+  ranked matching in `src/core/search.js` (exact title, prefix, in title, in
+  text, then typos within a bounded Damerau-Levenshtein distance). The
+  palette, All boards, the explorer, the filmstrip and the sticker sidebar all
+  use it, so they rank the same way.
 - `mirror.js`: optional folder mirroring with the File System Access API
   (Chrome and Edge). The directory handle is kept in IndexedDB; after a
   restart mirroring is paused until permission is granted again. It writes
