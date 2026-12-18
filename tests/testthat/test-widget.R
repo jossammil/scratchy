@@ -62,6 +62,19 @@ test_that("Mermaid and exact exports run through headless Chrome", {
   expect_true(all(c("rectangle", "ellipse", "arrow", "text") %in% df$type))
   label <- df[df$type == "text" & df$text %in% "notes", ]
   expect_equal(nrow(label), 1)
+  # Tagged like the editor's own diagrams, so it can be edited both ways there.
+  tags <- lapply(m$elements, function(e) e$customData$scratchy$diagram)
+  expect_false(any(vapply(tags, is.null, TRUE)))
+  expect_length(unique(vapply(tags, `[[`, "", "diagramId")), 1)
+  expect_equal(unique(vapply(tags, `[[`, "", "source")), "flowchart LR\n  a[Data] --> b((notes))")
+  nodes <- Filter(function(t) t$role == "node", tags)
+  expect_setequal(vapply(nodes, `[[`, "", "key"), c("a", "b"))
+  json <- jsonlite::fromJSON(scene_to_json(m), simplifyVector = FALSE)
+  expect_equal(json$elements[[1]]$customData$scratchy$diagram$type, "flowchart")
+  # Types the editor draws natively are tagged too.
+  seq <- exc_mermaid("sequenceDiagram\n  Alice->>Bob: Hi")
+  roles <- vapply(seq$elements, function(e) e$customData$scratchy$diagram$role, "")
+  expect_true(all(c("node", "edge", "label") %in% roles))
   png_file <- withr::local_tempfile(fileext = ".png")
   exc_save(m, png_file, engine = "excalidraw", scale = 2)
   expect_gt(file.size(png_file), 1000)

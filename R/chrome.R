@@ -47,10 +47,18 @@ js_arg <- function(x) as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null =
 
 #' Mermaid diagrams as editable Excalidraw elements
 #'
-#' Converts Mermaid text (flowcharts, sequence and class diagrams) to
-#' Excalidraw elements with Excalidraw's own converter, run in headless
-#' Chrome (needs the chromote package and Chrome or Chromium). Other diagram
-#' types come back as an embedded image.
+#' Converts Mermaid text to Excalidraw elements the same way the scratchy
+#' editor does, in headless Chrome (needs the chromote package and Chrome or
+#' Chromium). Flowcharts, sequence diagrams, mind maps, class, ER and state
+#' diagrams become native shapes; other diagram types come back as an
+#' embedded image.
+#'
+#' Every element is tagged in `customData$scratchy$diagram` with the
+#' diagram's code and the node or link it draws, as the editor tags its own
+#' diagrams. Open the saved drawing in scratchy (or show it with
+#' [excalidraw()]) and it stays linked to its code both ways: drag, rename,
+#' add or connect shapes and the Mermaid code follows, or edit the code in the
+#' Mermaid tab and the drawing is redrawn, keeping what was moved.
 #'
 #' @param code Mermaid diagram text.
 #' @param font_size Font size for the diagram text.
