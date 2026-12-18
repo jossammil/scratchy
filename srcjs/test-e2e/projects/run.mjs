@@ -1140,7 +1140,12 @@ try {
       await w.flush();
       const source = (await w.store.project(project.id)).source;
       await w.projects.manager.apply(project.id, source.replace("# Trip", "# Road trip"));
-      await wait(600);
+      // Wait for the slide to be drawn again (a fixed pause was too short on a slow runner).
+      const placed = () => {
+        const h = at("node", "Hotel"), p = at("node", "Pack"), e = at("edge", "Hotel");
+        return e?.startBinding?.elementId === pack.id && h && p && h.x > p.x + p.width;
+      };
+      for (const end = Date.now() + 5000; Date.now() < end && !placed(); ) await wait(100);
       const after = { hotel: at("node", "Hotel"), pack: at("node", "Pack"), edge: at("edge", "Hotel") };
       return {
         source,
