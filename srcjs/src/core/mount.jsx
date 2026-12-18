@@ -14,10 +14,9 @@ import {
 } from "@excalidraw/excalidraw";
 import { sceneData, placeRight, swapChart, debounce } from "./scene.js";
 import { exportScene } from "./export.js";
-import { diagramFromMermaid, codeToCanvas, newDiagramId, redrawDiagram } from "./diagram/mermaid.js";
-import { syncDrawing, TWO_WAY, STEPPED, RELAID } from "./diagram/sync.js";
+import { diagramFromMermaid, codeToCanvas, newDiagramId, settleDiagram } from "./diagram/mermaid.js";
+import { syncDrawing, TWO_WAY, STEPPED } from "./diagram/sync.js";
 import { diagramsIn, diagramTag, withTag, routeArrow } from "./diagram/canvas.js";
-import { rearrange } from "./diagram/arrange.js";
 import { placeStep, nodeAt, STEP_MIME } from "./diagram/steps.js";
 import { StepHandles } from "./diagram/handles.jsx";
 import { templateById, tableSkeleton, selectionForTemplate, templateItem, savedTemplates, instantiate } from "./diagram/templates.js";
@@ -176,13 +175,9 @@ export function mount(el, opts = {}) {
     const all = api.getSceneElementsIncludingDeleted();
     let next = syncDrawing(all);
     if (!next) return;
-    // A sequence diagram or mind map whose code changed is laid out again, so
-    // a dragged part settles into its new place; so is an org chart (a tree
-    // flowchart) that gained, lost or reconnected a step.
+    // Diagrams whose code changed are laid out again (see settleDiagram).
     const before = diagramsIn(all);
-    for (const [id, d] of diagramsIn(next))
-      if (before.get(id)?.source !== d.source && !d.error)
-        next = (RELAID.has(d.type) ? redrawDiagram(next, id) : rearrange(next, id, before.get(id)?.source)) || next;
+    for (const id of diagramsIn(next).keys()) next = settleDiagram(next, id, before.get(id)?.source);
     api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.EVENTUALLY });
   }, 400);
 

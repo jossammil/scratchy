@@ -3,7 +3,7 @@
 // rearranged; other diagram types are drawn one way (role "static").
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { parseFlowchart, UnsupportedEdit } from "./flowchart.js";
-import { withTag, mergeDiagram, diagramTag } from "./canvas.js";
+import { withTag, mergeDiagram, diagramTag, diagramsIn } from "./canvas.js";
 import { parseSequence } from "./sequence.js";
 import { layoutSequence, mergeSequence } from "./sequence-layout.js";
 import { parseMindmap } from "./mindmap.js";
@@ -11,8 +11,8 @@ import { layoutMindmap, mergeMindmap } from "./mindmap-layout.js";
 import { parseClass, layoutClass } from "./class.js";
 import { parseEr, layoutEr } from "./er.js";
 import { parseState, layoutState } from "./state.js";
-import { diagramType } from "./sync.js";
-import { arrange, layoutHint } from "./arrange.js";
+import { diagramType, RELAID } from "./sync.js";
+import { arrange, layoutHint, rearrange } from "./arrange.js";
 
 const newId = () =>
   (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^\w]/g, "").slice(0, 20);
@@ -68,6 +68,21 @@ function normalizeLinear(e) {
   const xs = points.map((p) => p[0]),
     ys = points.map((p) => p[1]);
   return { ...e, x: e.x + ox, y: e.y + oy, points, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
+/**
+ * After a change on the canvas rewrote diagram `diagramId`'s code (it was
+ * `before`), lays the diagram out again where its type wants that: sequence
+ * diagrams and mind maps always, so a dragged part settles into its new
+ * place, and org charts (tree flowcharts) that gained, lost or reconnected a
+ * step. The editor and the workspace's project saves both call this, so the
+ * layout doesn't depend on which of them wrote the code first. Returns the
+ * drawing's new elements (unchanged when there is nothing to do).
+ */
+export function settleDiagram(elements, diagramId, before) {
+  const d = diagramsIn(elements).get(diagramId);
+  if (!d || d.error || d.source === before) return elements;
+  return (RELAID.has(d.type) ? redrawDiagram(elements, diagramId) : rearrange(elements, diagramId, before)) || elements;
 }
 
 /**

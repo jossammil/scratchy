@@ -268,6 +268,8 @@ export class ProjectManager {
         if (result?.source) {
           scene.elements = retag(scene.elements, id, { source: result.source, assign: result.assign });
           if (result.remove?.length) scene.elements = dropArrows(scene.elements, result.remove);
+          // Laid out again as the editor would have, if this save got there first.
+          scene.elements = this.w.S?.settleDiagram?.(scene.elements, id, code) || scene.elements;
           code = result.source;
         }
         if (typeof code === "string" && code !== b.text) source = setBlockText(source, node.id, b.id, code);

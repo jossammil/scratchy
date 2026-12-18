@@ -116,7 +116,9 @@ Options: `scene`, `mode`, `theme`, `zen`, `grid`, `libraryItems`, `langCode`,
 or `{ stickers: URL, download(name, blob, info), fileName() }`).
 
 `globalThis.Scratchy` (and the module's exports) also carry
-`parseScene`, `exportScene`, `mermaidToScene`, `extras` (animateSvg,
+`parseScene`, `exportScene`, `mermaidToScene`, `diagramFromMermaid`,
+`codeToCanvas`, `settleDiagram` (the workspace lays a diagram out again
+with it when a project save rewrites its code), `extras` (animateSvg,
 to/fromObsidian, presets, restyleElements, sticker and Open Peeps helpers)
 and `files` (`readDrawingFile`, `drawingBlob`, `isDrawingName`,
 `drawingStem`).
