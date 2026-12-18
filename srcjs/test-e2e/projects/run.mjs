@@ -1140,11 +1140,17 @@ try {
       await w.flush();
       const source = (await w.store.project(project.id)).source;
       await w.projects.manager.apply(project.id, source.replace("# Trip", "# Road trip"));
-      // Wait for the slide to be drawn again (a fixed pause was too short on a slow runner).
-      const placed = () => {
-        const h = at("node", "Hotel"), p = at("node", "Pack"), e = at("edge", "Hotel");
-        return e?.startBinding?.elementId === pack.id && h && p && h.x > p.x + p.width;
+      // Wait for the slide to be drawn again (a fixed pause was too short on a
+      // slow runner). Hotel then sits beyond Pack, on Pack's side of the
+      // central topic (the left, as Pack is the second of two branches).
+      const mid = (e) => e.x + e.width / 2;
+      const beyondPack = () => {
+        const h = at("node", "Hotel"), p = at("node", "Pack"), r = at("node", "root");
+        if (!h || !p || !r) return false;
+        const side = Math.sign(mid(p) - mid(r));
+        return side !== 0 && Math.sign(mid(h) - mid(r)) === side && Math.abs(mid(h) - mid(r)) > Math.abs(mid(p) - mid(r)) + p.width / 2;
       };
+      const placed = () => at("edge", "Hotel")?.startBinding?.elementId === pack.id && beyondPack();
       for (const end = Date.now() + 5000; Date.now() < end && !placed(); ) await wait(100);
       const after = { hotel: at("node", "Hotel"), pack: at("node", "Pack"), edge: at("edge", "Hotel") };
       return {
@@ -1152,7 +1158,8 @@ try {
         images: els().filter((e) => e.type === "image").length,
         inFrame: Boolean(frameId) && els().every((e) => e.frameId === frameId),
         sameIds: after.hotel?.id === hotel.id && after.pack?.id === pack.id,
-        underPack: after.edge?.startBinding?.elementId === pack.id && after.hotel.x > after.pack.x + after.pack.width,
+        underPack: placed(),
+        at: Object.fromEntries(["root", "Pack", "Hotel"].map((k) => [k, Math.round(mid(at("node", k)))])),
       };
     });
     expect(/Pack\n\s+Hotel\n```/.test(r.source) && /Book\n\s+Pack/.test(r.source), r.source);

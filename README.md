@@ -98,7 +98,8 @@ exc_scene(
 ) |>
   exc_save("idea.png")
 
-exc_mermaid("flowchart LR\n  Data --> Sketch --> Share")   # Mermaid -> Excalidraw shapes
+exc_mermaid("flowchart LR\n  Data --> Sketch --> Share")   # Mermaid -> shapes, editable both ways in scratchy
+exc_equation("\\bar x = \\frac{1}{n}\\sum_i x_i")       # TeX -> an equation image
 read_excalidraw("drawing.excalidraw") |> plot()
 ```
 
@@ -164,13 +165,19 @@ The same editor runs without R:
 - **[jossammil.github.io/scratchy](https://jossammil.github.io/scratchy/)** is the
   Excalidraw editor with scratchy's extras: the twelve sticker libraries, Open
   Peeps people, the style presets, Mermaid diagrams (offline), self-drawing
-  animated SVGs, and Obsidian `.excalidraw.md` files. Named board tabs, folders,
+  animated SVGs, and Obsidian `.excalidraw.md` files. Mermaid flowcharts,
+  sequence diagrams, mind maps, org charts and class, ER and state diagrams
+  stay linked to their code both ways: drag, add, connect or rename shapes and
+  the code follows. A template gallery, a shape palette, TeX equations and
+  links between boards (with breadcrumbs back) are in the sidebar and the
+  project bar. Named board tabs, folders,
   pins and thumbnails keep drawings together; **All boards** (Cmd/Ctrl+P)
   searches titles and text inside drawings, allowing typos and filters such as
   `in:`, `folder:`, `type:`, `pinned` and `updated:<7d`. Version history, a 30-day trash and
   workspace ZIP backups help recover work. The project explorer turns one
   Markdown document into nested canvases, edited from either side (with
-  Mermaid, tables and callouts), shows them as a reorderable slide filmstrip,
+  Mermaid, tables, callouts, equations and R chunks that run on request in
+  webR or your own R session), shows them as a reorderable slide filmstrip,
   and presents them as a slideshow or exports them to PowerPoint (with editable
   text), PDF, Quarto or a portable ZIP that R reads with
   `read_scratchy_project()`. A command palette (Cmd/Ctrl+K), side-by-side

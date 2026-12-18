@@ -42,7 +42,8 @@ inst/
   quarto/, templates/   the Quarto slide format and template examples
 srcjs/                  the browser code (not in the R build)
   src/index.js          bundle entry: exports, globalThis.Scratchy
-  src/core/             mount.jsx, scene.js, export.js, mermaid.js, files.js, search.js
+  src/core/             mount.jsx, scene.js, export.js, mermaid.js, files.js, search.js,
+                        math.js (MathJax equations); diagram/ (two-way Mermaid)
   src/extras/           sidebar.jsx, restyle.js (+ presets.json, BUILT from R), animate.js,
                         obsidian.js, assets.js (stickers, Open Peeps)
   src/bridges/          htmlwidget.js (Shiny proxy), headless.js (chromote helpers)
@@ -69,7 +70,8 @@ Never edit by hand: `inst/htmlwidgets/lib/**`, `inst/js/peeps.js`,
 | Native renderer | `v8.R` (one V8 context), `render.R`, `render-text.R`, `save.R`, `animate.R` |
 | Plots to scenes | `gg-convert.R` (svglite capture → elements), `gg-theme.R`, `sketch.R`, `annotate.R` |
 | Editor, Shiny, gadget | `widget.R` |
-| Headless Chrome (Mermaid, exact exports, GIFs, slides) | `chrome.R` |
+| Headless Chrome (Mermaid, equations, exact exports, GIFs, slides) | `chrome.R` (`exc_mermaid()` tags diagrams like the editor, so they stay two-way) |
+| Website projects and R chunks | `project.R` (`read_scratchy_project()`), `connect.R` (`scratchy_connect()`: runs the website's R chunks in this R session) |
 | Extras | `stickers.R`, `templates.R`, `d2.R`, `slides.R`, `pptx.R`, `app.R` (Sketch Studio) |
 
 Fonts are registered with systemfonts in `.onLoad`; all text is measured with
@@ -114,7 +116,9 @@ Options: `scene`, `mode`, `theme`, `zen`, `grid`, `libraryItems`, `langCode`,
 or `{ stickers: URL, download(name, blob, info), fileName() }`).
 
 `globalThis.Scratchy` (and the module's exports) also carry
-`parseScene`, `exportScene`, `mermaidToScene`, `extras` (animateSvg,
+`parseScene`, `exportScene`, `mermaidToScene`, `diagramFromMermaid`,
+`codeToCanvas`, `settleDiagram` (the workspace lays a diagram out again
+with it when a project save rewrites its code), `extras` (animateSvg,
 to/fromObsidian, presets, restyleElements, sticker and Open Peeps helpers)
 and `files` (`readDrawingFile`, `drawingBlob`, `isDrawingName`,
 `drawingStem`).
@@ -147,6 +151,11 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   restart mirroring is paused until permission is granted again. It writes
   `projects/<title>--<id>/` (`project.md`, `canvases/`, `assets/`) and
   `boards/`, and never blocks saves or ZIP backups.
+- `links.js`, `navigator.js`: board links (`scratchy://board/<id>`, the
+  `#board=<id>` route), breadcrumbs, Alt+← and detail boards.
+- `runtime/`: R chunks. `runner.js` runs a canvas's chunks in `webr.js`
+  (webR, loaded on the first Run) or `local.js` (the user's R session through
+  `scratchy_connect()`), and draws their output.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project
@@ -311,9 +320,23 @@ from what is committed, so always commit the rebuilt files.
 - `srcjs/test/`: scene helpers, presets and restyle against the R package,
   Obsidian files read from R's output (`fixtures/`, written by
   `srcjs/test/make-fixtures.R`).
+- `srcjs/test/search.test.js`: ranked search, typos and filters.
 - `srcjs/test-e2e/e2e.mjs`: the website in Chromium and WebKit: drawing,
-  reload, stickers, people, presets, Mermaid, exports, animated SVG, Obsidian
-  files, offline use, page errors.
+  reload, stickers, people, presets, Mermaid and two-way diagrams, exports,
+  animated SVG, Obsidian files, offline use, page errors.
+- `srcjs/test-e2e/workspace/run.mjs` and `projects/run.mjs`: the workspace
+  and project suites. They serve `site-dist/`, so run `npm run site` first.
+
+Writing e2e checks that hold up on slow CI runners:
+
+- Wait for state, never for a fixed time: poll with `waitForFunction`, or a
+  loop with a deadline inside `page.evaluate`.
+- Switch tools with `useTool()` (it waits until the editor shows the new
+  tool), and end drags with `release()` (it lets the drawing catch up before
+  the mouse goes up). WebKit applies pointer moves a frame late.
+- In a search box, Escape first clears the text; clear it before pressing
+  Escape to close a dialog, or the dialog stays open and blocks later checks.
+- Open a dialog only if it isn't already open from the previous check.
 
 ## 10. Continuous integration and publishing
 
@@ -326,7 +349,19 @@ from what is committed, so always commit the rebuilt files.
 - R-universe (`jossammil.r-universe.dev`) builds binaries, including the
   WebAssembly build that denr installs.
 
-## 11. Working with denr
+## 11. How changes land
+
+- One short branch per change, a pull request into `main`, merged with a
+  merge commit. Delete the branch after the merge.
+- Before pushing: `npm test`, `npm run build` (commit the rebuilt `inst/`),
+  `npm run site` and the e2e suites the change touches; `devtools::test()`
+  for R changes, and `devtools::document()` when roxygen changed.
+- Each feature PR adds a section under `# scratchy (development version)` in
+  `NEWS.md` and updates `dev/multi-board/` when the workspace changes.
+- After a merge, check that `js` and `R-CMD-check` pass on `main` too: a flaky
+  check can pass on the PR and fail after the merge.
+
+## 12. Working with denr
 
 denr (the R workspace in the browser, checked out beside this repository
 at `../denr`) vendors the editor bundle the way it vendors Plank: its
@@ -348,7 +383,12 @@ use the scratchy package itself, installed from R-universe.
   `Scratchy.extras.download`.
 
 When any of these change, run denr's `npm run sync-scratchy`, its unit
-tests and its `sketch-*` e2e checks.
+tests and its `sketch-*` e2e checks. By hand, in `../denr`: make a branch, run
+`npm run sync-scratchy`, `npm test`, `npm run build` and `npm run e2e`, try
+the Sketch panel (Ctrl+Alt+D) in its preview (`.claude/launch.json` has a
+"denr" entry), then open a pull request in `jossammil/denr-app`. denr's
+checks find scratchy's sidebar button by the start of its title
+(`scratchy: stickers…`), so adding a sidebar tab doesn't break them.
 
 denr picks up a new bundle by itself: its `update-scratchy` workflow checks
 this repository daily, and `.github/workflows/notify-apps.yaml` here asks it
@@ -356,7 +396,7 @@ to run as soon as `js` passes on `main` (once an `APPS_DISPATCH_TOKEN`
 secret is set). It syncs, runs the Sketch checks in Chromium and WebKit, and
 publishes only if they pass.
 
-## 12. Debugging
+## 13. Debugging
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
@@ -365,11 +405,14 @@ publishes only if they pass.
 | `js` CI fails at "bundle matches" | rebuilt files not committed | `npm run build` and commit `inst/` |
 | Stickers tab empty in R | `extras = FALSE`, or the stickers dependency did not load | check `excalidraw()`'s dependencies |
 | Text boxes too wide/narrow in R | font not registered | `exc_fonts()`; systemfonts must see `inst/fonts` |
+| `devtools::test()` deletes `_snaps/render/*.svg` | the render tests skipped (systemfonts too old), so testthat thinks the snapshots are unused | `git checkout -- tests/testthat/_snaps`; update systemfonts |
+| A macOS CI job fails with "job was not acquired" | no runner was free | re-run the job; don't change code |
+| An e2e check passes locally but fails on CI | a fixed wait or an unsettled drag | see section 9 |
 
 Handles: `el.scratchy` (the controller) on any mounted element;
 `window.scratchy` (`{ ctrl, doc, workspace, version }`) on the website.
 
-## 13. Glossary
+## 14. Glossary
 
 - **scene**: Excalidraw's JSON (`elements`, `appState`, `files`); `exc_scene` in R.
 - **controller**: what `mount()` returns.
