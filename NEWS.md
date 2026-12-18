@@ -1,5 +1,9 @@
 # scratchy (development version)
 
+## Two-way diagrams from R
+
+* `exc_mermaid()` now draws diagrams the way the editor does: flowcharts, sequence diagrams, mind maps, class, ER and state diagrams come out as the same native shapes, and every element is tagged with the diagram's code in `customData$scratchy$diagram`. Open the drawing in scratchy, or show it with `excalidraw()`, and it stays linked to its code both ways, like a diagram made in the editor.
+
 ## Two-way class, ER and state diagrams
 
 * Mermaid class diagrams, entity relationship diagrams and state diagrams are now drawn with native shapes, laid out in ranks along the flow so links cross as little as possible. A class is a box with its name (and any `<<annotation>>` above it) and then its members, one per line; an entity shows its name and attributes the same way. A state is a rounded box showing its description; `[*]` is a filled dot where the diagram starts and a ringed one where it ends, a `<<choice>>` is a small diamond and a `<<fork>>` or `<<join>>` a black bar.

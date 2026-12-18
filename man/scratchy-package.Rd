@@ -20,6 +20,7 @@ This package is not affiliated with or endorsed by Excalidraw.
 Useful links:
 \itemize{
   \item \url{https://jossammil.github.io/scratchy/}
+  \item \url{https://jossammil.github.io/scratchy/r/}
   \item \url{https://github.com/jossammil/scratchy}
   \item Report bugs at \url{https://github.com/jossammil/scratchy/issues}
 }
@@ -35,6 +36,7 @@ Other contributors:
   \item Stephen Ruiz (perfect-freehand) [contributor, copyright holder]
   \item pieroxy (lz-string) [contributor, copyright holder]
   \item Florian Koerner (DiceBear) [contributor, copyright holder]
+  \item The MathJax Consortium (MathJax (Apache-2.0)) [contributor, copyright holder]
   \item Pablo Stanley (Open Peeps artwork (CC0)) [contributor]
   \item Ellinor Rapp (Virgil font) [copyright holder]
   \item Shannon Miwa (Comic Shanns font) [copyright holder]

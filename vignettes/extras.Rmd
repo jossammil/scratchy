@@ -76,8 +76,11 @@ file per row.
 
 ## Diagrams
 
-`exc_mermaid()` converts Mermaid text into editable Excalidraw shapes with
-Excalidraw's own converter (it needs Chrome, through the chromote package).
+`exc_mermaid()` converts Mermaid text into editable Excalidraw shapes the
+same way the scratchy editor does (it needs Chrome, through the chromote
+package). The shapes remember their code, so a diagram made in R and opened
+in scratchy stays linked to it both ways: move or rename shapes and the code
+follows, or edit the code and the drawing is redrawn.
 `exc_d2()` renders D2 diagrams in D2's sketch mode, if the `d2` program is
 installed.
 
