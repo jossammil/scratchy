@@ -237,6 +237,13 @@ const release = async (x, y) => {
   await frames();
   await page.mouse.up();
 };
+// Switches tool and waits until the editor shows it: a press that comes first (WebKit on a
+// slow runner) would drag with the old tool, moving a shape instead of drawing an arrow.
+const useTool = async (type) => {
+  await page.evaluate((type) => window.scratchy.ctrl.api.setActiveTool({ type }), type);
+  await page.waitForFunction((type) => window.scratchy.ctrl.api.getAppState().activeTool.type === type, type, { timeout: 5000 });
+  await frames();
+};
 const partOf = (role, key) =>
   page.evaluate(([role, key]) => {
     const c = window.scratchy.ctrl, s = c.api.getAppState(), z = s.zoom.value;
@@ -370,7 +377,7 @@ await check("mind maps: native topics; dragging, connecting and + edit the code"
   // An arrow from Timeline to Risks moves Risks, and Budget with it, under Timeline.
   const timeline = await partOf("node", "Timeline"),
     risks = await partOf("node", "Risks");
-  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  await useTool("arrow");
   // Timeline is on the left, where the arrow tool's panel opens: start from its right-hand end.
   await mouseDrag(timeline.ex, timeline.sy, risks.sx, risks.sy);
   await codeMatches(/Timeline\n\s+Risks\n\s+Budget/, "an arrow from Timeline to Risks");
@@ -382,7 +389,7 @@ await check("mind maps: native topics; dragging, connecting and + edit the code"
   });
   expect(edge.n === 1 && edge.from && edge.stroke === edge.look, `one connector, from Timeline, in the branch colour: ${JSON.stringify(edge)}`);
   // "+" on Safe adds a subtopic.
-  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "selection" }));
+  await useTool("selection");
   const safe2 = await partOf("node", "Safe");
   await page.mouse.click(safe2.cx, safe2.cy);
   await page.getByRole("button", { name: "Add a subtopic to the right" }).click();
@@ -406,7 +413,7 @@ await check("org charts: a link drawn to someone replaces their old one, and the
   await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
   const ops = await partOf("node", "Ops"),
     web = await partOf("node", "Web");
-  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  await useTool("arrow");
   await mouseDrag(ops.sx, ops.sy, web.sx, web.sy);
   await codeMatches(/Ops --> Web/, "an arrow from Ops to Web");
   const src = await sourceOf("flowchart");
@@ -431,7 +438,7 @@ await check("class, ER and state diagrams: native boxes; +, drawn arrows and cod
     await page.evaluate(() => window.scratchy.ctrl.api.scrollToContent(undefined, { fitToContent: true }));
   };
   const plus = async (key, button) => {
-    await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "selection" }));
+    await useTool("selection");
     const box = await partOf("node", key);
     await page.mouse.click(box.cx, box.cy);
     await page.getByRole("button", { name: button }).click();
@@ -461,7 +468,7 @@ await check("class, ER and state diagrams: native boxes; +, drawn arrows and cod
   await start("er");
   const order = await partOf("node", "ORDER"),
     product = await partOf("node", "PRODUCT");
-  await page.evaluate(() => window.scratchy.ctrl.api.setActiveTool({ type: "arrow" }));
+  await useTool("arrow");
   await mouseDrag(order.ex, order.sy, product.sx, product.sy);
   await codeMatches(/ORDER \|\|--o\{ PRODUCT : ""/, "an arrow from ORDER to PRODUCT");
 
