@@ -1,5 +1,18 @@
 # scratchy (development version)
 
+## Website fixes
+
+* An edit made while an earlier save was still being written could be lost: it was marked as saved, so if nothing changed after it, a reload brought back the drawing without it. It is now saved.
+* **Split** works the first time. With only one board, it used to do nothing; it now opens a new blank board beside the current one.
+* A board or slide opened for the first time, with no saved view yet, is zoomed to fit its drawing (never past 100%), so a new project's slide frame is all on screen.
+* Slide thumbnails in the **Slides** filmstrip update after you draw, not only after a reload.
+* The active tab of the stickers sidebar (Stickers, People, Templates, …) is readable again on the website; the workspace's tab highlight had leaked onto it.
+* On phones, the top bar keeps **All boards**, the tabs and **＋**, and the tab strip is wider. **Split**, the palette button and the ⋯ menu are hidden there; the editor's main menu (Command palette, Version history), the explorer's ⋯ menus and double-clicking a tab still reach what they did.
+* When the editor uses its phone layout (on a phone, or in a narrow R viewer or denr pane), the stickers button moves to the top of the right-hand tool rail, so Excalidraw's toolbar fits on screen.
+* A template, sticker or person inserted while the sidebar is open lands in the part of the canvas the sidebar doesn't cover, at the same zoom.
+* The ⋯ button on a board in **My sketches** opens that board's actions (Rename, Duplicate, Move to folder, Pin, Version history, Move to trash) instead of **All boards**.
+* **Link to Markdown…** explains what linking does and asks before it converts the collection.
+
 ## Better search
 
 * Search in **All boards**, the command palette, the project explorer, the slide filmstrip and the sticker sidebar now shares one set of rules. Results are ranked: an exact title first, then titles that start with what you typed (or whose words do), then titles containing every word, then boards whose drawings contain them, then typo matches. Typos are forgiven for words of four letters or more (one slip, or two for words of eight or more), including swapped letters and half-typed words, so `anlysis` finds "Analysis" and `staar` finds the star stickers.
@@ -145,7 +158,7 @@ First public version, on GitHub with a browser version of the editor.
 * shiny and bslib moved to Suggests: only Sketch Studio and `exc_edit()` use
   them, so the package installs faster (also in webR).
 * Sketch Studio offers the Penguins data only on R 4.5 and later, where
-  `datasets::penguins` exists.
+  the datasets package has `penguins`.
 
 # scratchy 0.0.0.9000
 

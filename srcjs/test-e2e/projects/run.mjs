@@ -1199,6 +1199,56 @@ try {
     expect(/Live --> \[\*\]\n\s+Live : Published\n```/.test(r.source), r.source);
     expect(r.images === 0 && r.start === "ellipse" && r.sameId, JSON.stringify(r));
   });
+  await check("a slide opens fitted to its frame the first time, and its thumbnail follows edits", async () => {
+    const r = await page.evaluate(async () => {
+      const w = window.scratchy.workspace,
+        res = await w.projects.manager.create("Fit Check", "# One\n\nFirst.\n\n# Two\n\nSecond.");
+      const node = res.project.nodes[1];
+      await w.switchTo(node.boardId);
+      return { boardId: node.boardId, nodeId: node.id };
+    });
+    // A new slide used to open at 100% zoom with its frame cut off.
+    await page.waitForFunction(
+      () => {
+        const api = window.scratchy.ctrl.api,
+          a = api.getAppState(),
+          f = api.getSceneElements().find((e) => e.type === "frame" && !e.isDeleted);
+        if (!f) return false;
+        const z = a.zoom.value,
+          left = (f.x + a.scrollX) * z,
+          top = (f.y + a.scrollY) * z;
+        return left >= 0 && top >= 0 && left + f.width * z <= a.width && top + f.height * z <= a.height;
+      },
+      null,
+      { timeout: 10000 },
+    );
+    // Playwright's WebKit is like a private Safari window: IndexedDB can't
+    // store Blobs there, so no thumbnail is ever saved.
+    if (engine === "webkit") return "fitted; thumbnails not checked in WebKit";
+    await page.locator("#sidebar-mode-slides").click();
+    const img = page.locator(`#project-filmstrip .filmstrip-item[data-node-id="${r.nodeId}"] img`);
+    await page.waitForFunction(
+      (id) => window.scratchy.workspace.boards.get(id)?.thumbnail,
+      r.boardId,
+      { timeout: 15000 },
+    );
+    await img.waitFor();
+    const before = await page.evaluate((id) => window.scratchy.workspace.boards.get(id).thumbnailAt ?? 0, r.boardId);
+    const src = await img.getAttribute("src");
+    // A thumbnail made after an edit used to stay in the database until a reload.
+    await add("thumbnail-shape");
+    await page.waitForFunction(
+      ([id, before]) => (window.scratchy.workspace.boards.get(id)?.thumbnailAt ?? 0) > before,
+      [r.boardId, before],
+      { timeout: 15000 },
+    );
+    await page.waitForFunction(
+      ([selector, src]) => document.querySelector(selector)?.getAttribute("src") !== src,
+      [`#project-filmstrip .filmstrip-item[data-node-id="${r.nodeId}"] img`, src],
+      { timeout: 5000 },
+    );
+    await page.locator("#sidebar-mode-outline").click();
+  });
   await check("no browser page errors", () => expect(!errors.length, errors.join("\n")));
 } finally {
   await browser.close();

@@ -36,7 +36,8 @@ export class SlideFilmstrip {
       project.revision,
       nodes.map((n) => {
         const b = this.w.boards.get(n.boardId);
-        return [n.id, n.title, n.level, n.include, b?.revision, Boolean(b?.thumbnail)];
+        // thumbnailAt changes when a new thumbnail replaces one of the same revision.
+        return [n.id, n.title, n.level, n.include, b?.revision, Boolean(b?.thumbnail), b?.thumbnailAt];
       }),
       this.w.activeId,
       this.ui.documentId,

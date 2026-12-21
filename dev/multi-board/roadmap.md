@@ -56,6 +56,26 @@ Small, known gaps from the 0.3.0 work, in no particular order:
 - **R's `exc_stickers(query =)`** still uses substring matching; it could
   share the website's ranked search.
 
+Found in the website UI review of 2026-12-20 and left for later:
+
+- **Edits during a project canvas save.** When saving a linked canvas
+  rewrites its scene (diagram code, tags), the rewrite replaces the editor's
+  elements, so an edit made while that save was running is overwritten.
+  Ordinary boards no longer lose such edits. Skipping the rewrite risks
+  duplicate Markdown blocks, so this needs a merge of the two scenes.
+- **Narrowing a desktop window** to phone width doesn't switch Excalidraw to
+  its phone layout until something else re-renders the editor (its
+  breakpoint is refreshed after the resize's last render). Phones, which
+  start narrow, are fine.
+- **320 px screens.** Excalidraw's toolbar is about 7 px too wide, so the
+  More tools button is slightly clipped. 360 px and wider fit.
+- **Thumbnails in private Safari windows.** IndexedDB can't store Blobs
+  there, so thumbnails are never saved and the filmstrip and All boards show
+  none. Keeping them in memory only is not enough: Link to Markdown writes
+  the in-memory board records back, Blob and all, and would fail.
+- **Saved views from before the fix.** Slides first opened before 0.3.0 kept
+  the 100% view they were saved with; only never-opened ones are fitted.
+
 ## Candidates for the next phase
 
 From [Collaboration and sharing](collaboration.md): share links for one

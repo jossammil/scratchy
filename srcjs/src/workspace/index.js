@@ -398,6 +398,8 @@ class Workspace {
       pending: 0,
       initializing: true,
       savedKey: null,
+      // Never shown before: fit the drawing (a slide's frame) once it is visible.
+      fitPending: !data.board.viewport,
     };
     s.projectRevision = this.projects.items.find((p) => p.id === data.board.projectId)?.revision;
     s.projectSnapshot = await this.store.project(data.board.projectId);
@@ -497,9 +499,13 @@ class Workspace {
       this.openIds.find((id) => id !== this.activeId && !this.boards.get(id)?.deletedAt) ||
       [...this.boards.values()].find((b) => !b.deletedAt && b.id !== this.activeId)?.id;
     if (!candidate) {
+      // Nothing to put beside this board yet: make a blank one for the second
+      // pane. createBoard() opens it, so come back to this board first.
+      const primary = this.activeId;
       const created = await this.createBoard();
       if (!created) return;
-      return;
+      await this.switchTo(primary);
+      return this.toggleSplit(created.id);
     }
     if (this.projects.documentId) {
       await this.projects.activateCanvas(this.activeId);
@@ -513,6 +519,27 @@ class Workspace {
     await frame();
     this.sessions.get(this.activeId)?.ctrl.refresh();
     secondary.ctrl.refresh();
+    await Promise.all([this.fitNew(this.sessions.get(this.activeId)), this.fitNew(secondary)]);
+  }
+  /**
+   * Shows the whole drawing of a board opened for the first time. Excalidraw
+   * only centres it, so a slide wider than the pane opened at 100% with its
+   * corner in the middle. Waits until the editor has measured its pane.
+   */
+  async fitNew(s) {
+    if (!s?.fitPending || !s.ctrl || s.host.hidden) return;
+    const container = s.host.querySelector(".excalidraw");
+    for (let i = 0; container && i < 20; i++) {
+      const r = container.getBoundingClientRect(),
+        a = s.ctrl.api.getAppState();
+      if (r.width && Math.abs(a.width - r.width) < 1 && Math.abs(a.height - r.height) < 1) break;
+      await frame();
+    }
+    if (!s.fitPending || s.host.hidden) return;
+    s.fitPending = false;
+    const elements = s.ctrl.api.getSceneElements().filter((e) => !e.isDeleted);
+    if (elements.length)
+      s.ctrl.api.scrollToContent(elements, { fitToContent: true, viewportZoomFactor: 0.9 });
   }
   async activate(id) {
     await this.projects.activateCanvas(id);
@@ -530,10 +557,13 @@ class Workspace {
     this.render();
     await frame();
     s.ctrl.refresh();
+    let other = null;
     if (this.splitId) {
       const otherId = this.focusedPane === "secondary" ? this.activeId : this.splitId;
-      this.sessions.get(otherId)?.ctrl.refresh();
+      other = this.sessions.get(otherId);
+      other?.ctrl.refresh();
     }
+    await Promise.all([this.fitNew(s), this.fitNew(other)]);
     if (!this.root.querySelector("dialog[open]"))
       s.host.querySelector(".excalidraw")?.focus({ preventScroll: true });
     await this.flush(s);
@@ -564,12 +594,18 @@ class Workspace {
             : await this.store.save(s.board.id, s.board.revision, json, view, {
                 rejectConflict: managed,
               });
+        // What is now stored: the scene this flush read, unless the save
+        // rewrote it (diagram code, tags, recovered copies). Keying on the
+        // editor's scene after the await instead marked edits made during the
+        // save as saved, and they were lost when nothing changed afterwards.
+        let saved = key;
         if (result.scene) {
           s.suppress = true;
           try {
             const scene = this.S.parseScene(result.scene);
             s.ctrl.api.addFiles(Object.values(scene.files || {}));
             s.ctrl.api.updateScene({ elements: scene.elements, captureUpdate: "NEVER" });
+            saved = contentKey(s.ctrl.getScene());
             await frame();
           } finally {
             s.suppress = false;
@@ -602,15 +638,15 @@ class Workspace {
         if (result.conflict && managed)
           s.projectSnapshot = await this.store.project(result.board.projectId);
         s.projectRevision = result.projectRevision ?? s.projectRevision;
-        s.savedKey = contentKey(s.ctrl.getScene());
+        s.savedKey = saved;
         s.savedView = viewKey;
         s.error = null;
         this.boards.set(s.board.id, s.board);
         if (this.errorMessage && ![...this.sessions.values()].some((x) => x.error))
           this.errorMessage = null;
         clearTimeout(s.thumbnailTimer);
-        if (s.thumbnailKey !== key)
-          s.thumbnailTimer = setTimeout(() => this.run(() => this.makeThumbnail(s, key)), 1500);
+        if (s.thumbnailKey !== saved)
+          s.thumbnailTimer = setTimeout(() => this.run(() => this.makeThumbnail(s, saved)), 1500);
       });
     s.queue = task;
     this.renderStatus();
@@ -651,6 +687,13 @@ class Workspace {
       if (s.savedKey === key) {
         s.thumbnailKey = key;
         await this.store.thumbnail(s.board.id, s.board.revision, blob);
+        // The filmstrip and All boards read boards from memory, and the
+        // thumbnail is made after the save that put the board there.
+        const b = this.boards.get(s.board.id);
+        if (b?.revision === s.board.revision) {
+          this.boards.set(b.id, { ...b, thumbnail: blob, thumbnailAt: Date.now() });
+          this.render();
+        }
       }
     } catch {
       /* A failed thumbnail never prevents a drawing from being saved. */

@@ -61,6 +61,11 @@ const CSS = `
 .exr-pane button.exr-remove{position:absolute;top:.25rem;right:.25rem;padding:0 .35rem;line-height:1.3;font-size:.8rem;border-radius:.4rem;background:var(--island-bg-color,#fff)}
 .exr-sidebar .sidebar-triggers{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .exr-sidebar .sidebar-tab-trigger{font-size:.8rem;height:auto;padding:.3rem .55rem;width:auto}
+.exr-trigger-slot{display:contents}
+.excalidraw--mobile .exr-trigger-slot{display:block;position:absolute;z-index:1;top:calc(5rem - var(--editor-container-padding));right:calc(var(--editor-container-padding) * -1)}
+.excalidraw--mobile .exr-trigger-slot .sidebar-trigger{width:2.25rem;height:2.25rem;padding:0;box-shadow:none;border:1px solid var(--sidebar-border-color);border-right:0;border-radius:var(--border-radius-lg) 0 0 var(--border-radius-lg);background-color:var(--island-bg-color)}
+.excalidraw--mobile .exr-trigger-slot .sidebar-trigger.active{background-color:var(--color-surface-primary-container)}
+.excalidraw--mobile .exr-trigger-slot ~ .mobile-misc-tools-container{top:calc(5rem - var(--editor-container-padding) + 2.75rem)}
 `;
 let styled = false;
 function injectCss() {
@@ -779,9 +784,16 @@ const icon = (
   </svg>
 );
 
+// On a phone (and a narrow pane) Excalidraw puts this beside its toolbar,
+// which then no longer fits: the slot moves it to the top of the right rail.
 export function ExtrasTrigger({ cfg = {} }) {
-  return <Sidebar.Trigger name={SIDEBAR} tab={cfg.stickers ? "stickers" : "people"}
-                          title="scratchy: stickers, people, styles, templates, Mermaid, equations, exports" icon={icon} />;
+  injectCss();
+  return (
+    <div className="exr-trigger-slot">
+      <Sidebar.Trigger name={SIDEBAR} tab={cfg.stickers ? "stickers" : "people"}
+                       title="scratchy: stickers, people, styles, templates, Mermaid, equations, exports" icon={icon} />
+    </div>
+  );
 }
 
 /** cfg: { stickers: base URL of the sticker libraries (or false), download(name, blob, info), fileName() }. */

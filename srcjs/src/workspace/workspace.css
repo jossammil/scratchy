@@ -36,7 +36,9 @@
   cursor: pointer;
 }
 .workspace button:hover,
-.workspace button[aria-selected="true"],
+/* Not inside the editor: Excalidraw's sidebar tabs are aria-selected too, and
+   this background under their white label made the active tab unreadable. */
+.workspace button[aria-selected="true"]:not(:where(.excalidraw *)),
 .workspace .ws-selected {
   background: var(--ws-accent);
 }
@@ -292,8 +294,21 @@
   .ws-tab button:first-child {
     max-width: 110px;
   }
+  /* A phone has no room for the open tabs beside every button. What these
+     hidden ones do stays in reach: the main menu has the command palette
+     (which has Split) and Version history, the explorer's ⋯ menus have the
+     board actions, and double-clicking a tab renames it. */
+  .ws-top {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .ws-top > button {
+    padding-inline: 0.5rem;
+  }
+  #ws-split,
+  #ws-palette-btn,
   #ws-actions {
-    max-width: 76px;
+    display: none;
   }
   .ws-dialog-head h1 {
     font-size: 1.35rem;
