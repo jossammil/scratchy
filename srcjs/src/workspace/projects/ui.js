@@ -791,7 +791,7 @@ export class ProjectUI {
         open: () => this.w.switchTo(b.id),
         key: b.id,
         children: false,
-        menu: () => this.w.showCollection(),
+        menu: () => this.boardMenu(b.id),
       });
     }
   }
@@ -820,15 +820,8 @@ export class ProjectUI {
         );
     }
     if (!p.managed) {
-      this.bar.append(
-        btn("Link to Markdown…", () =>
-          this.w.run(async () => {
-            await this.w.flushAll();
-            await this.manager.adoptLegacy(p.id);
-            await this.showMaster(p.id);
-          }),
-        ),
-      );
+      // Linking turns every board here into a canvas: say so first.
+      this.bar.append(btn("Link to Markdown…", () => this.w.run(() => this.projectMenu(p.id))));
       return;
     }
     this.bar.append(
@@ -869,6 +862,29 @@ export class ProjectUI {
     d.showModal();
     d.addEventListener("close", () => d.remove(), { once: true });
     return d;
+  }
+  /** Actions for a board outside a Markdown project, as on its All boards card. */
+  async boardMenu(boardId) {
+    const b = this.w.boards.get(boardId);
+    if (!b) return;
+    return this.dialog(b.title, (body, d) => {
+      for (const [action, label] of [
+        ["rename", "Rename"],
+        ["duplicate", "Duplicate"],
+        ["move", "Move to folder"],
+        ["pin", b.pinned ? "Unpin" : "Pin"],
+        ["history", "Version history"],
+        ["trash", "Move to trash"],
+      ])
+        body.append(
+          btn(label, () =>
+            this.w.run(async () => {
+              d.close();
+              await this.w.boardAction(action, boardId);
+            }),
+          ),
+        );
+    });
   }
   async projectMenu(id) {
     const p = this.items.find((p) => p.id === id);

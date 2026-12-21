@@ -191,6 +191,19 @@ export function mount(el, opts = {}) {
   };
 
   const when = (fn) => async (...args) => { await ready; return fn(...args); };
+  // Scrolls to elements at the current zoom. An open sidebar floats over the
+  // right of the canvas, and things added from it were centred under it, so
+  // centre them in the part it leaves uncovered.
+  const reveal = (els) => {
+    const box = el.querySelector(".excalidraw")?.getBoundingClientRect();
+    const side = el.querySelector(".excalidraw .sidebar")?.getBoundingClientRect();
+    const covered = box && side?.width && side.left > box.left ? Math.max(0, box.right - side.left) : 0;
+    if (!covered) return api.scrollToContent(els, { fitToContent: false, animate: true });
+    const zoom = api.getAppState().zoom.value;
+    api.scrollToContent(els, {
+      fitToContent: true, minZoom: zoom, maxZoom: zoom, canvasOffsets: { right: covered }, animate: true,
+    });
+  };
   // The flowchart new palette steps join: the selected one, else the only one.
   const targetDiagram = () => {
     const d = ctrl.selectedDiagram();
@@ -233,7 +246,7 @@ export function mount(el, opts = {}) {
       const existing = api.getSceneElements();
       const els = placement === "right" ? placeRight(existing, s.elements) : s.elements;
       api.updateScene({ elements: [...existing, ...els], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-      api.scrollToContent(els, { fitToContent: false, animate: true });
+      reveal(els);
       return els;
     }),
     /**
@@ -446,7 +459,7 @@ export function mount(el, opts = {}) {
       const target = api.getSceneElements().find((e) => e.id === id);
       if (!target) return false;
       api.updateScene({ appState: { selectedElementIds: { [id]: true } } });
-      api.scrollToContent([target], { fitToContent: false, animate: true });
+      reveal([target]);
       return true;
     }),
     /** Sets or clears (null) the link on element `id`. */

@@ -50,7 +50,7 @@ Mermaid flowchart, sequence, mind map, class, ER and state blocks are edited bot
 
 ## Presentations
 
-New canvases have a 1280 × 720 slide frame. Slides follow heading order, depth first. Exclude a canvas through its actions, or present just one section and its descendants. The explorer's **Slides** view shows the deck as thumbnails; drag one to reorder the slides, which moves the section in the master. **Present** (or the command palette's **Present from current slide**) opens a read-only browser slideshow with arrow keys, Page Up/Down, Home/End, click or swipe, `F` for fullscreen, `B` for a blank screen and Escape. Selecting boards (or a folder) in **All boards** and choosing **Create slide deck** makes a new project from copies of them, leaving the originals in place.
+New canvases have a 1280 × 720 slide frame, and the first time one is opened it is zoomed to fit (never past 100%). Slides follow heading order, depth first. Exclude a canvas through its actions, or present just one section and its descendants. The explorer's **Slides** view shows the deck as thumbnails; drag one to reorder the slides, which moves the section in the master. **Present** (or the command palette's **Present from current slide**) opens a read-only browser slideshow with arrow keys, Page Up/Down, Home/End, click or swipe, `F` for fullscreen, `B` for a blank screen and Escape. Selecting boards (or a folder) in **All boards** and choosing **Create slide deck** makes a new project from copies of them, leaving the originals in place.
 
 **Export…** offers:
 

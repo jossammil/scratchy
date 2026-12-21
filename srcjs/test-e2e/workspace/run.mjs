@@ -914,6 +914,146 @@ try {
     );
     await page.evaluate(() => window.scratchy.workspace.refresh());
   });
+  await check(
+    "a fresh browser: Split works first time, tabs are readable, saves keep later edits, phones fit",
+    async () => {
+      const c = await browser.newContext({ viewport: { width: 1280, height: 800 } }),
+        p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      try {
+        await p.goto(url);
+        await ready(p);
+        // With a single board, Split used to do nothing until a second existed.
+        expect(
+          (await p.evaluate(() => [...window.scratchy.workspace.boards.values()].filter((b) => !b.deletedAt).length)) === 1,
+          "a fresh browser should start with one board",
+        );
+        await p.locator("#ws-split").click();
+        await p.waitForFunction(() => Boolean(window.scratchy.workspace.splitId));
+        expect(
+          (await p.locator(".ws-editor:not([hidden])").count()) === 2,
+          "split view should show two editors",
+        );
+        await p.locator("#ws-split").click();
+        await p.waitForFunction(() => !window.scratchy.workspace.splitId);
+
+        // The workspace's aria-selected rule used to fade Excalidraw's active sidebar tab.
+        await p.locator('.ws-editor:not([hidden]) [title^="scratchy: stickers"]').click();
+        await p.locator(".exr-sidebar").waitFor();
+        await p.mouse.move(640, 700);
+        const contrast = await p.evaluate(() => {
+          const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const lum = (s) => {
+            const [r, g, b] = rgb(s).map((v) => {
+              v /= 255;
+              return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const tab = document.querySelector('.exr-sidebar .sidebar-tab-trigger[data-state="active"]');
+          const style = getComputedStyle(tab);
+          const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
+          return (a + 0.05) / (b + 0.05);
+        });
+        expect(contrast >= 3, `active sidebar tab contrast ${contrast.toFixed(2)}`);
+        await p.keyboard.press("Escape");
+
+        // An edit made while a save is still writing must be saved too.
+        const ids = await p.evaluate(async () => {
+          const w = window.scratchy.workspace,
+            s = w.active,
+            api = s.ctrl.api,
+            write = w.store.save;
+          w.store.save = async (...args) => {
+            await new Promise((r) => setTimeout(r, 150));
+            return write.apply(w.store, args);
+          };
+          const rect = (id, x) => ({
+            id, type: "rectangle", x, y: 100, width: 80, height: 60, angle: 0,
+            strokeColor: "#1e1e1e", backgroundColor: "transparent", fillStyle: "solid",
+            strokeWidth: 2, strokeStyle: "solid", roughness: 1, opacity: 100, groupIds: [],
+            frameId: null, roundness: null, seed: 1, version: 1, versionNonce: 1,
+            isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false,
+          });
+          try {
+            api.updateScene({ elements: [rect("slow-a", 0)], captureUpdate: "IMMEDIATELY" });
+            const saving = w.flush(s);
+            await new Promise((r) => setTimeout(r, 40));
+            api.updateScene({
+              elements: [...api.getSceneElements(), rect("slow-b", 200)],
+              captureUpdate: "IMMEDIATELY",
+            });
+            await saving;
+            await w.flush(s);
+          } finally {
+            w.store.save = write;
+          }
+          return api.getSceneElements().filter((e) => !e.isDeleted).map((e) => e.id).sort().join();
+        });
+        expect(ids.includes("slow-a") && ids.includes("slow-b"), `editor has ${ids}`);
+        await p.reload();
+        await ready(p);
+        await p.waitForFunction(() => window.scratchy.ctrl.api.getSceneElements().some((e) => e.id === "slow-a"));
+        const reloaded = await p.evaluate(() =>
+          window.scratchy.ctrl.api.getSceneElements().filter((e) => !e.isDeleted).map((e) => e.id).sort().join(),
+        );
+        expect(reloaded.includes("slow-b"), `the edit made during a save was lost: ${reloaded}`);
+
+        // On a phone the top bar and Excalidraw's toolbar stay on screen, and the
+        // extras trigger sits in the right rail without covering its buttons.
+        // Open each size fresh, as a phone does: Excalidraw only applies its phone
+        // layout on a later render when a desktop window is narrowed.
+        const sizes = [];
+        for (const width of [390, 360]) {
+          const phone = await browser.newContext({ viewport: { width, height: 760 } }),
+            pp = await phone.newPage();
+          pp.on("pageerror", (error) => errors.push(error.message));
+          await pp.goto(url);
+          await ready(pp);
+          await pp.waitForFunction(() => document.querySelector(".ws-editor:not([hidden]) .excalidraw--mobile"));
+          await pp.waitForTimeout(300);
+          const layout = await pp.evaluate(() => {
+            const visible = (el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+            };
+            const editor = document.querySelector(".ws-editor:not([hidden])");
+            const controls = [
+              ...document.querySelectorAll(".ws-top > *"),
+              ...editor.querySelectorAll(".App-toolbar button, .App-toolbar label, .App-toolbar .ToolIcon"),
+            ].filter(visible);
+            const outside = controls
+              .filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r.left < -1 || r.right > innerWidth + 1;
+              })
+              .map((el) => el.id || el.title || el.textContent.trim().slice(0, 20));
+            const trigger = editor.querySelector(".exr-trigger-slot .sidebar-trigger").getBoundingClientRect();
+            const overlaps = [...editor.querySelectorAll(".mobile-misc-tools-container button")]
+              .filter(visible)
+              .map((el) => el.getBoundingClientRect())
+              .filter((r) => r.left < trigger.right && trigger.left < r.right && r.top < trigger.bottom && trigger.top < r.bottom);
+            return {
+              outside,
+              overlaps: overlaps.length,
+              trigger: trigger.width > 0 && trigger.right <= innerWidth + 1,
+              overflow: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          expect(!layout.outside.length, `${width}px: offscreen ${layout.outside.join(", ")}`);
+          expect(!layout.overflow, `${width}px: horizontal page overflow`);
+          expect(layout.trigger && !layout.overlaps, `${width}px: extras trigger ${JSON.stringify(layout)}`);
+          await pp.locator(".ws-editor:not([hidden]) .exr-trigger-slot .sidebar-trigger").click();
+          await pp.locator(".exr-sidebar").waitFor();
+          await phone.close();
+          sizes.push(width);
+        }
+        return `contrast ${contrast.toFixed(1)}; phones ${sizes.join(", ")}px`;
+      } finally {
+        await c.close();
+      }
+    },
+  );
   await check("no browser page errors", async () => expect(errors.length === 0, errors.join("\n")));
 } finally {
   await browser.close();
