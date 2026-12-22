@@ -644,6 +644,24 @@
   color: #fff !important;
   border-color: transparent !important;
 }
+.ws-danger {
+  background: #c92a2a !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+.ws-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ws-reset {
+  width: min(480px, calc(100vw - 32px));
+}
+.ws-reset .ws-dialog-buttons {
+  flex-wrap: wrap;
+}
+.ws-reset .ws-dialog-buttons button:first-child {
+  margin-right: auto;
+}
 /* Explorer mode switcher & drag drop cues */
 .sidebar-mode {
   display: grid;

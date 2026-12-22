@@ -1,5 +1,10 @@
 # scratchy (development version)
 
+## Reset the website
+
+* **Reset browser…** in **All boards** (also **Reset this browser…** in the editor's main menu) deletes everything scratchy keeps in this browser: boards, projects, folders, images, history, trash, the sticker library, settings, the link to a mirrored folder and the offline copy of the site. It offers a backup ZIP first and asks you to type `reset`. Files on your computer are not touched, and other apps on the same web address (such as denr) keep their data. Other open scratchy windows stop saving and say why.
+* If the workspace can't start (for example, its stored data is damaged), the error page offers the same reset.
+
 ## Website fixes
 
 * An edit made while an earlier save was still being written could be lost: it was marked as saved, so if nothing changed after it, a reload brought back the drawing without it. It is now saved.

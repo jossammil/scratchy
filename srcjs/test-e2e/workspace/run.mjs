@@ -1054,6 +1054,69 @@ try {
       }
     },
   );
+  await check("Reset browser removes scratchy's data and nothing else on the origin", async () => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 } }),
+      p = await c.newPage();
+    p.on("pageerror", (error) => errors.push(error.message));
+    try {
+      await p.goto(url);
+      await ready(p);
+      await add("before-reset", p);
+      await p.evaluate(async () => {
+        await window.scratchy.workspace.flushAll();
+        // Scratchy's own keys, and another app's data on the same origin (denr's names).
+        sessionStorage.setItem("scratchy:local-r", "{}");
+        localStorage.setItem("mermaid-to-excalidraw", "flowchart LR\n A --> B");
+        localStorage.setItem("pocket-r-settings", "keep");
+        await caches.open("pocket-r-shell-test");
+        await new Promise((resolve, reject) => {
+          const r = indexedDB.open("pocket-r");
+          r.onupgradeneeded = () => r.result.createObjectStore("kv");
+          r.onsuccess = () => (r.result.close(), resolve());
+          r.onerror = () => reject(r.error);
+        });
+      });
+      const other = await c.newPage();
+      await other.goto(url);
+      await ready(other);
+
+      await p.getByRole("button", { name: "All boards", exact: true }).click();
+      await p.locator("#ws-reset").click();
+      const dialog = p.locator("dialog.ws-reset[open]");
+      await dialog.waitFor();
+      const confirm = dialog.getByRole("button", { name: "Reset", exact: true });
+      expect(await confirm.isDisabled(), "Reset should wait for the typed confirmation");
+      await dialog.getByLabel("Type reset to confirm").fill("reset");
+      expect(await confirm.isEnabled(), "typing reset should enable Reset");
+      await Promise.all([p.waitForEvent("load"), confirm.click()]);
+      await ready(p);
+
+      const after = await p.evaluate(async () => {
+        const w = window.scratchy.workspace;
+        const live = [...w.boards.values()].filter((b) => !b.deletedAt);
+        return {
+          boards: live.length,
+          elements: window.scratchy.ctrl.api.getSceneElements().filter((e) => !e.isDeleted).length,
+          session: sessionStorage.getItem("scratchy:local-r"),
+          mermaid: localStorage.getItem("mermaid-to-excalidraw"),
+          foreignKey: localStorage.getItem("pocket-r-settings"),
+          foreignCache: await caches.has("pocket-r-shell-test"),
+          foreignDb: (await indexedDB.databases()).some((d) => d.name === "pocket-r"),
+        };
+      });
+      expect(after.boards === 1 && after.elements === 0, `not a fresh start: ${JSON.stringify(after)}`);
+      expect(after.session === null && after.mermaid === null, `scratchy keys left: ${JSON.stringify(after)}`);
+      expect(
+        after.foreignKey === "keep" && after.foreignCache && after.foreignDb,
+        `another app's data was removed: ${JSON.stringify(after)}`,
+      );
+      await other.waitForFunction(() => /reset in another window/.test(document.body.innerText), null, {
+        timeout: 10000,
+      });
+    } finally {
+      await c.close();
+    }
+  });
   await check("no browser page errors", async () => expect(errors.length === 0, errors.join("\n")));
 } finally {
   await browser.close();

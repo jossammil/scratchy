@@ -1,6 +1,6 @@
 // The shared editor remains independent of the standalone workspace.
 import Scratchy from "./editor/excalidraw-widget.js";
-import { mountWorkspace } from "./workspace/index.js";
+import { mountWorkspace, resetBrowser } from "./workspace/index.js";
 
 const boot = document.getElementById("boot");
 try {
@@ -17,8 +17,19 @@ try {
   };
   boot.hidden = true;
 } catch (error) {
-  boot.textContent = `The workspace could not start: ${error.message}. Your existing browser data has not been deleted.`;
+  boot.textContent = `The workspace could not start: ${String(error.message).replace(/\.$/, "")}. Your existing browser data has not been deleted. `;
   boot.className = "error";
+  // The way out when the stored data itself is what fails.
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.textContent = "Reset scratchy in this browser…";
+  reset.onclick = async () => {
+    if (!confirm("Delete every drawing, project and setting scratchy keeps in this browser? Files on your computer are not touched. This can't be undone.")) return;
+    reset.disabled = true;
+    await resetBrowser();
+    location.replace(location.pathname);
+  };
+  boot.append(reset);
 }
 if (
   "serviceWorker" in navigator &&
