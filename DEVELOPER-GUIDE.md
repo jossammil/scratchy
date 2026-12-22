@@ -138,6 +138,10 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   in All boards can be assembled into a new slide deck.
 - `dom.js`: the `el` and `html` helpers and the themed modals that replace
   `prompt()`.
+- `reset.js`: **Reset browser…**, which deletes only scratchy's own storage
+  (the `scratchy` database, `scratchy-*` caches, the service worker for the
+  site's folder and `scratchy*` session keys), because the site shares its
+  origin with denr. `site/app.js` offers it when the workspace can't start.
 - `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides
   and workspace actions.
 - `search.js`: the search filters (`in:`, `folder:`, `label:`, `type:`,

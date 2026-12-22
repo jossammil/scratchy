@@ -160,34 +160,42 @@ as editable vector shapes.
 
 ## In the browser and in denr
 
-The same editor runs without R:
+The same editor runs without R.
 
-- **[jossammil.github.io/scratchy](https://jossammil.github.io/scratchy/)** is the
-  Excalidraw editor with scratchy's extras: the twelve sticker libraries, Open
-  Peeps people, the style presets, Mermaid diagrams (offline), self-drawing
-  animated SVGs, and Obsidian `.excalidraw.md` files. Mermaid flowcharts,
-  sequence diagrams, mind maps, org charts and class, ER and state diagrams
-  stay linked to their code both ways: drag, add, connect or rename shapes and
-  the code follows. A template gallery, a shape palette, TeX equations and
-  links between boards (with breadcrumbs back) are in the sidebar and the
-  project bar. Named board tabs, folders,
-  pins and thumbnails keep drawings together; **All boards** (Cmd/Ctrl+P)
-  searches titles and text inside drawings, allowing typos and filters such as
-  `in:`, `folder:`, `type:`, `pinned` and `updated:<7d`. Version history, a 30-day trash and
-  workspace ZIP backups help recover work. The project explorer turns one
-  Markdown document into nested canvases, edited from either side (with
-  Mermaid, tables, callouts, equations and R chunks that run on request in
-  webR or your own R session), shows them as a reorderable slide filmstrip,
-  and presents them as a slideshow or exports them to PowerPoint (with editable
-  text), PDF, Quarto or a portable ZIP that R reads with
-  `read_scratchy_project()`. A command palette (Cmd/Ctrl+K), side-by-side
-  boards and, in Chrome and Edge, mirroring to a local folder round it out
+**[jossammil.github.io/scratchy](https://jossammil.github.io/scratchy/)** is the
+Excalidraw editor with scratchy's extras, and a workspace for many drawings:
+
+- **Extras:** the twelve sticker libraries, Open Peeps people, the style
+  presets, a template gallery, TeX equations, self-drawing animated SVGs and
+  Obsidian `.excalidraw.md` files.
+- **Two-way diagrams:** Mermaid flowcharts, sequence diagrams, mind maps, org
+  charts and class, ER and state diagrams are drawn as native shapes and stay
+  linked to their code. Drag, add, connect or rename shapes and the code
+  follows; edit the code and the drawing follows.
+- **Boards:** named tabs, folders, pins, thumbnails, links between boards
+  (with breadcrumbs back), side-by-side split view and a command palette
+  (Cmd/Ctrl+K). **All boards** (Cmd/Ctrl+P) searches titles and the text
+  inside drawings, allowing typos and filters such as `in:`, `folder:`,
+  `type:`, `pinned` and `updated:<7d`.
+- **Projects and slides:** one Markdown document becomes nested canvases,
+  edited from either side, with Mermaid, tables, callouts, equations and R
+  chunks that run on request in webR or your own R session. Show them as a
+  reorderable slide filmstrip, present them, or export PowerPoint (with
+  editable text), PDF, Quarto or a portable ZIP that R reads with
+  `read_scratchy_project()`
   ([how projects work](https://github.com/jossammil/scratchy/blob/main/dev/multi-board/projects-and-slides.md)).
-  Drawings stay in your browser and work offline.
-- **[denr](https://github.com/jossammil/denr)**, the R workspace that runs in the
-  browser, has it as its **Sketch** panel: open and save `.excalidraw` files in
-  the workspace, put drawings into Quarto notes, and turn a ggplot into an
-  editable hand-drawn chart with one tap.
+- **Your data stays with you:** drawings are kept in your browser, nothing is
+  uploaded, and it works offline. Version history, a 30-day trash, ZIP
+  backups and (in Chrome and Edge) mirroring to a local folder help recover
+  work. **Reset browser…** in All boards deletes everything scratchy keeps
+  in the browser, after offering a backup.
+
+![The scratchy website: a project's slides in a filmstrip on the left, and a slide with a hand-drawn flowchart, a sticky note and a person](man/figures/website.jpg)
+
+**[denr](https://github.com/jossammil/denr)**, the R workspace that runs in the
+browser, has it as its **Sketch** panel: open and save `.excalidraw` files in
+the workspace, put drawings into Quarto notes, and turn a ggplot into an
+editable hand-drawn chart with one tap.
 
 ## How it works
 

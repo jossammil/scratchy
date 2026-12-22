@@ -17,6 +17,7 @@ import { FolderMirror } from "./mirror.js";
 import { ChunkRunner } from "./runtime/runner.js";
 import { BoardLinks } from "./navigator.js";
 import { el, html, askText } from "./dom.js";
+import { resetBrowser, RESET_SUMMARY } from "./reset.js";
 import { renderFilterChips } from "./search.js";
 
 const button = (text, action, label = text) => {
@@ -89,6 +90,7 @@ const SHELL = html`
       <button type="button" id="ws-backup">Back up ZIP</button>
       <button type="button" id="ws-import">Restore ZIP…</button>
       <button type="button" id="ws-trash-view">Trash</button>
+      <button type="button" id="ws-reset">Reset browser…</button>
     </div>
     <div class="ws-collection-body">
       <nav id="ws-folders" aria-label="Folders"></nav>
@@ -123,6 +125,9 @@ const SHELL = html`
     </form>
   </dialog>
 `;
+
+// The boot script offers a reset even when the workspace can't start.
+export { resetBrowser } from "./reset.js";
 
 export async function mountWorkspace(root, { Scratchy, databaseName = "scratchy" }) {
   const workspace = new Workspace(root, Scratchy);
@@ -181,6 +186,7 @@ class Workspace {
     this.$("ws-open").onclick = () => this.run(() => this.openFile());
     this.$("ws-backup").onclick = () => this.run(() => this.backup());
     this.$("ws-import").onclick = () => this.pick(".zip", (file) => this.restoreBackup(file));
+    this.$("ws-reset").onclick = () => this.run(() => this.reset());
     this.$("ws-search").oninput = () => this.renderCollection();
     this.$("ws-search").onkeydown = (e) => {
       if (e.key === "Enter") {
@@ -252,6 +258,7 @@ class Workspace {
     this.renderStatus();
   }
   async start(databaseName) {
+    this.databaseName = databaseName;
     this.store = await openWorkspace({
       name: databaseName,
       blocked: (message) => this.error(new Error(message)),
@@ -431,6 +438,7 @@ class Workspace {
           label: "Version history",
           onSelect: () => this.run(() => this.showHistory(s.board.id)),
         },
+        { label: "Reset this browser…", onSelect: () => this.run(() => this.reset()) },
         { label: "About scratchy", onSelect: () => document.getElementById("about").showModal() },
       ],
       onLinkOpen: (link, { element }) => this.links.handle(link, element, s),
@@ -1291,6 +1299,66 @@ class Workspace {
     await this.store.patch(s.board.id, { fileName: name });
     this.renderStatus();
   }
+  /**
+   * Deletes everything scratchy keeps in this browser and reloads, once the
+   * user has typed "reset". Offers a backup first.
+   */
+  async reset() {
+    if (!(await this.confirmReset())) return;
+    this.resetting = true;
+    this.$("ws-collection").close();
+    this.notice = "Resetting this browser…";
+    this.renderStatus();
+    // Let saves already writing finish, then stop anything that would write again.
+    await Promise.allSettled([...this.sessions.values()].map((s) => s.queue));
+    for (const s of this.sessions.values()) {
+      clearTimeout(s.timer);
+      clearTimeout(s.thumbnailTimer);
+    }
+    clearTimeout(this.projects.timer);
+    clearTimeout(this.mirror.timer);
+    clearTimeout(this.refreshTimer);
+    this.store.close();
+    await resetBrowser({ database: this.databaseName });
+    location.replace(location.pathname);
+  }
+  confirmReset() {
+    return new Promise((resolve) => {
+      const dialog = el("dialog", undefined, "ws-prompt ws-reset");
+      const form = el("form");
+      form.method = "dialog";
+      const input = el("input");
+      input.type = "text";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.setAttribute("aria-label", "Type reset to confirm");
+      const label = el("label", "Type reset to confirm");
+      label.append(input);
+      const save = button("Download a backup first", () => this.run(() => this.backup()));
+      const cancel = button("Cancel", () => dialog.close("cancel"));
+      const ok = el("button", "Reset", "ws-danger");
+      ok.type = "submit";
+      ok.value = "ok";
+      ok.disabled = true;
+      input.oninput = () => (ok.disabled = input.value.trim().toLowerCase() !== "reset");
+      const buttons = el("div", undefined, "ws-dialog-buttons");
+      buttons.append(save, cancel, ok);
+      form.append(el("h2", "Reset scratchy in this browser?"), el("p", RESET_SUMMARY), label, buttons);
+      dialog.append(form);
+      this.root.append(dialog);
+      dialog.addEventListener(
+        "close",
+        () => {
+          const accepted = dialog.returnValue === "ok" && !ok.disabled;
+          dialog.remove();
+          resolve(accepted);
+        },
+        { once: true },
+      );
+      dialog.showModal();
+      input.focus();
+    });
+  }
   async backup() {
     await this.projects.saveDraft();
     await this.flushAll();
@@ -1415,6 +1483,7 @@ class Workspace {
         });
     });
     window.addEventListener("beforeunload", (e) => {
+      if (this.resetting) return;
       if (
         this.projects.timer ||
         [...this.sessions.values()].some(

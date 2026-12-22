@@ -59,9 +59,17 @@ export async function openWorkspace({
     r.onerror = () => reject(r.error);
     r.onsuccess = () => resolve(r.result);
   });
+  // A reset in another window deletes the database. Its message and the
+  // version change that closes this connection can arrive in either order.
+  const RESET =
+    "Scratchy was reset in another window, so nothing here can be saved. Reload this window to start again.";
+  let resetElsewhere = false,
+    // Why this connection was closed for another window; later work fails with it.
+    closed = null;
   db.onversionchange = () => {
     db.close();
-    blocked("Scratchy was upgraded in another window. Reload this window to continue.");
+    closed = resetElsewhere ? RESET : "Scratchy was upgraded in another window. Reload this window to continue.";
+    blocked(closed);
   };
   const channel =
     typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(`${name}:workspace`);
@@ -71,10 +79,15 @@ export async function openWorkspace({
     channel?.postMessage("changed");
   };
   if (channel)
-    channel.onmessage = () => {
-      for (const fn of listeners) fn();
+    channel.onmessage = (e) => {
+      if (e.data === "reset") {
+        resetElsewhere = true;
+        if (closed) closed = RESET;
+        blocked(RESET);
+      } else if (!closed) for (const fn of listeners) fn();
     };
   async function run(tables, mode, fn) {
+    if (closed) throw new Error(closed);
     const tx = db.transaction(tables, mode);
     const done = new Promise((resolve, reject) => {
       tx.oncomplete = resolve;

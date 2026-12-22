@@ -1,6 +1,7 @@
 # Figures for README.md (man/figures). Run from the package root:
 #   Rscript data-raw/readme-figures.R
-# studio.jpg and slide-*.png are screenshots of the app and of the demo deck.
+# slide-*.png are screenshots of the demo deck; website.jpg and studio.jpg are
+# taken by data-raw/readme-screenshots.mjs.
 devtools::load_all(quiet = TRUE)
 library(ggplot2)
 out <- "man/figures"
