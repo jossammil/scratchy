@@ -184,6 +184,10 @@ Excalidraw editor with scratchy's extras, and a workspace for many drawings:
   editable text), PDF, Quarto or a portable ZIP that R reads with
   `read_scratchy_project()`
   ([how projects work](https://github.com/jossammil/scratchy/blob/main/dev/multi-board/projects-and-slides.md)).
+- **Into a story:** *Send to story…* adds a drawing to a story in
+  [RUMB](https://jossammil.github.io/rumb/) (maps) or
+  [Story Studio](https://jossammil.github.io/story-studio/), open in another
+  tab.
 - **Your data stays with you:** drawings are kept in your browser, nothing is
   uploaded, and it works offline. Version history, a 30-day trash, ZIP
   backups and (in Chrome and Edge) mirroring to a local folder help recover

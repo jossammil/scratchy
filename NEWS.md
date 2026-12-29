@@ -1,5 +1,6 @@
 # scratchy (development version)
 
+* **Send to story…** (in the website's *Board…* menu and the command palette) adds the drawing on show to a story in [RUMB](https://jossammil.github.io/rumb/) or [Story Studio](https://jossammil.github.io/story-studio/), open in another tab of the same browser. The picture is Excalidraw's own SVG, so equations, images and handwriting arrive as drawn. Nothing goes through a server.
 * The website's R chunks use the copy of R that denr publishes beside it, when it is the same version, so the two apps share one download and R chunks run offline once denr has been used. Otherwise R comes from webr.r-wasm.org as before.
 
 # scratchy 0.3.0

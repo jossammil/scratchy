@@ -1055,6 +1055,99 @@ try {
       }
     },
   );
+  await check("Send to story: pairs, picks a story, sends the drawing as Excalidraw's SVG", async () => {
+    const c = await browser.newContext();
+    try {
+      const p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      await p.goto(url);
+      await ready(p);
+      const menu = () => p.selectOption("#ws-actions", "story");
+      await menu();
+      await p.locator(".ws-notice").getByText("Draw something first").waitFor();
+      await add("story-shape", p);
+      await menu();
+      const dialog = p.getByRole("dialog", { name: "Send to story" });
+      const links = await dialog.locator("a").evaluateAll((as) => as.map((a) => a.href));
+      const room = /^http.*\/story-studio\/\?bridge=([a-f0-9-]{36})$/.exec(links[0])?.[1];
+      expect(room && links[1].endsWith(`/rumb/?bridge=${room}`), `links: ${links}`);
+      expect(await dialog.getByRole("button", { name: "Add to story" }).isHidden(), "nothing is paired yet");
+      // Story Studio, played by a channel in another tab of the same site.
+      const other = await c.newPage();
+      await other.goto(`${url}seed.html`);
+      const play = (r, capabilities) =>
+        other.evaluate(
+          ([r, capabilities]) => {
+            window.got = [];
+            const ch = new BroadcastChannel(`rumb-denr-v1-${r}`);
+            const id = crypto.randomUUID();
+            let peer;
+            ch.onmessage = ({ data: m }) => {
+              if (m.side !== "denr") return;
+              peer = m.id;
+              if (m.capabilities) window.heard = m.capabilities;
+              if (m.type === "hello") ch.postMessage({ type: "ack", side: "map", id, to: peer, capabilities });
+              if (m.type !== "request") return;
+              window.got.push({ action: m.action, value: m.value });
+              const value = m.action === "stories" ? { list: [{ id: "story1", title: "Coast", scenes: 2 }] } : "Added “Flow” to “Coast” as scene 3.";
+              ch.postMessage({ type: "reply", side: "map", id, to: peer, req: m.req, value });
+            };
+            window.leave = () => (ch.postMessage({ type: "bye", side: "map", id, to: peer }), ch.close());
+            ch.postMessage({ type: "hello", side: "map", id, capabilities });
+          },
+          [r, capabilities],
+        );
+      await play(room, { version: 1, app: "Story Studio", actions: ["stories", "story.add"], story: true, storyTypes: ["image", "sketch"], maxImageBytes: 8388608 });
+      await dialog.getByRole("status").getByText("last scene of a story in Story Studio").waitFor();
+      const heard = await other.evaluate(() => window.heard);
+      expect(heard.app === "scratchy" && heard.actions.length === 0, `scratchy says ${JSON.stringify(heard)}`);
+      expect((await dialog.getByLabel("Story", { exact: true }).inputValue()) === "story1", "the newest story is not chosen");
+      expect(await dialog.getByLabel("New story title").isHidden(), "a new title is asked for with a story chosen");
+      await dialog.getByLabel("Scene title").fill("Flow");
+      await dialog.getByLabel("Text beside it (Markdown)").fill("Drawn **here**.");
+      await dialog.getByRole("button", { name: "Add to story" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await p.locator(".ws-notice").getByText("Story Studio: Added “Flow”").waitFor();
+      const sent = await other.evaluate(() => window.got.at(-1));
+      const { src, alt, ...rest } = sent.value;
+      expect(
+        sent.action === "story.add" &&
+          JSON.stringify(rest) === JSON.stringify({ type: "sketch", story: "story1", storyTitle: "From scratchy", title: "Flow", narrative: "Drawn **here**.", source: "scratchy" }) &&
+          /^Drawing: /.test(alt),
+        `sent ${JSON.stringify({ ...rest, alt })}`,
+      );
+      const width = await other.evaluate(async (src) => {
+        const i = new Image();
+        i.src = src;
+        await i.decode();
+        return i.naturalWidth;
+      }, src);
+      expect(/^data:image\/svg\+xml;base64,/.test(src) && width > 90, `the drawing sent is ${width} px wide`);
+      // The dialog follows the pairing: the tab leaves, and another's link is pasted.
+      await menu();
+      await dialog.getByRole("button", { name: "Add to story" }).waitFor();
+      await other.evaluate(() => window.leave());
+      await dialog.locator("a").first().waitFor();
+      const next = "88888888-9999-aaaa-bbbb-cccccccccccc";
+      await play(next, { version: 1, parquet: true, story: true });
+      await dialog.getByLabel("Or paste a pairing link").fill(`${url}?bridge=${next}`);
+      await dialog.getByLabel("Or paste a pairing link").press("Tab");
+      // A RUMB from before names and scene kinds takes the drawing as a picture.
+      await dialog.getByRole("status").getByText("last scene of a story in RUMB").waitFor();
+      await dialog.getByRole("button", { name: "Add to story" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect((await other.evaluate(() => window.got.at(-1).value.type)) === "image", "an older RUMB was sent a sketch scene");
+      // Opened from a paired app's link, scratchy joins its room at start.
+      await other.evaluate(() => window.leave());
+      const linked = "99999999-aaaa-bbbb-cccc-dddddddddddd";
+      await play(linked, { version: 1, app: "Story Studio", story: true });
+      await p.goto(`${url}?bridge=${linked}`);
+      await ready(p);
+      await p.locator(".ws-notice").getByText("Story Studio connected").waitFor();
+    } finally {
+      await c.close();
+    }
+  });
   await check("Reset browser removes scratchy's data and nothing else on the origin", async () => {
     const c = await browser.newContext({ viewport: { width: 1280, height: 800 } }),
       p = await c.newPage();

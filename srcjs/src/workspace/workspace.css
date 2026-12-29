@@ -632,7 +632,9 @@
   gap: 6px;
   margin-bottom: 14px;
 }
-.ws-prompt input {
+.ws-prompt input,
+.ws-prompt select,
+.ws-prompt textarea {
   padding: 8px 10px;
   border: 1px solid var(--ws-border);
   border-radius: 6px;
@@ -643,6 +645,26 @@
   background: #6965db !important;
   color: #fff !important;
   border-color: transparent !important;
+}
+.ws-prompt label[hidden] {
+  display: none;
+}
+.ws-prompt textarea {
+  font: inherit;
+  resize: vertical;
+}
+.ws-story-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+.ws-story-links a {
+  padding: 7px 12px;
+  border: 1px solid var(--ws-border);
+  border-radius: 6px;
+  color: var(--ws-fg);
+  text-decoration: none;
 }
 .ws-danger {
   background: #c92a2a !important;
