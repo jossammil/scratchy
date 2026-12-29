@@ -1,3 +1,7 @@
+# scratchy (development version)
+
+* The website's R chunks use the copy of R that denr publishes beside it, when it is the same version, so the two apps share one download and R chunks run offline once denr has been used. Otherwise R comes from webr.r-wasm.org as before.
+
 # scratchy 0.3.0
 
 ## Browser editor & workspace

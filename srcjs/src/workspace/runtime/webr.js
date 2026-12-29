@@ -1,8 +1,17 @@
-// R in this browser: webR from its CDN, started on the first Run. Each chunk
+// R in this browser: webR, started on the first Run. Each chunk
 // is evaluated in the global environment (so chunks share objects, as in
 // Quarto) and its printed output, messages and plots are captured.
 export const WEBR_VERSION = "0.6.1";
-export const WEBR_URL = `https://webr.r-wasm.org/v${WEBR_VERSION}/`;
+/**
+ * Where webR can come from, best first. denr is published beside scratchy, on
+ * the same origin, and keeps its copy of R for offline use; its folder name
+ * carries the version, so one that exists is the right one. Elsewhere, and
+ * when denr has moved to another version, webR's own CDN serves it.
+ */
+export const webrSources = (page = location.href) => [
+  new URL(`../denr/webr-${WEBR_VERSION}/`, page).href,
+  `https://webr.r-wasm.org/v${WEBR_VERSION}/`,
+];
 const START_TIMEOUT = 120000;
 
 async function bitmapToPng(bitmap) {
@@ -28,8 +37,8 @@ async function bitmapToPng(bitmap) {
 }
 
 export class WebRRuntime {
-  constructor({ baseUrl = WEBR_URL, load = (url) => import(/* @vite-ignore */ url) } = {}) {
-    this.baseUrl = baseUrl;
+  constructor({ sources = webrSources(), load = (url) => import(/* @vite-ignore */ url) } = {}) {
+    this.sources = sources;
     this.load = load;
     this.webR = null;
     this.starting = null;
@@ -41,9 +50,9 @@ export class WebRRuntime {
   start() {
     if (this.starting) return this.starting;
     this.starting = (async () => {
-      const { WebR, ChannelType } = await this.load(`${this.baseUrl}webr.mjs`);
+      const { baseUrl, WebR, ChannelType } = await this.find();
       const webR = new WebR({
-        baseUrl: this.baseUrl,
+        baseUrl,
         // The site is not cross-origin isolated, so no SharedArrayBuffer.
         channelType: ChannelType.PostMessage,
         interactive: false,
@@ -66,6 +75,19 @@ export class WebRRuntime {
       this.starting = null;
     });
     return this.starting;
+  }
+  /** webR's module from the first source that has it, and that source's address. */
+  async find() {
+    let failure;
+    for (const baseUrl of this.sources) {
+      try {
+        const { WebR, ChannelType } = await this.load(`${baseUrl}webr.mjs`);
+        return { baseUrl, WebR, ChannelType };
+      } catch (error) {
+        failure = error;
+      }
+    }
+    throw failure;
   }
   /** Runs R code. Returns { text, error, images: [{ dataURL, width, height }] }. */
   async run(code) {
