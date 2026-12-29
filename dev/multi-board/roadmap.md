@@ -50,8 +50,6 @@ Small, known gaps from the 0.3.0 work, in no particular order:
   TeX in the Equation tab (the tests drive it through the controller).
 - **Flowchart shapes.** Data, database and subroutine steps are drawn as
   plain rectangles; give them their own drawings.
-- **A rare WebKit flake** in the board-links e2e check: seen occasionally on
-  CI, not reproduced locally. Fix it when it next shows up.
 - **Declare `mermaid` in `srcjs/package.json`.** It is imported directly but
   only installed as a dependency of `@excalidraw/mermaid-to-excalidraw`.
 - **R's `exc_stickers(query =)`** still uses substring matching; it could

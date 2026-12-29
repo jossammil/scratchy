@@ -829,7 +829,8 @@ try {
         appState: { selectedElementIds: { "box-label": true } },
       });
     });
-    await page.locator(".project-bar button", { hasText: "Detail board" }).click();
+    // The press outlasts the save that follows a change, which must not replace the button under it.
+    await page.locator(".project-bar button", { hasText: "Detail board" }).click({ delay: 600 });
     await page
       .waitForFunction(
         (a) => window.scratchy.workspace.activeId !== a && window.scratchy.workspace.active?.board.title === "Data pipeline",

@@ -88,6 +88,7 @@
 ### Website fixes
 
 * An edit made while an earlier save was still being written could be lost: it was marked as saved, so if nothing changed after it, a reload brought back the drawing without it. It is now saved.
+* A press on a button in the project bar (**＋ Detail board**, **Link to board…**, **Present** and the others) is no longer lost when the drawing is saved at that moment.
 * **Split** works the first time. With only one board, it used to do nothing; it now opens a new blank board beside the current one.
 * A board or slide opened for the first time, with no saved view yet, is zoomed to fit its drawing (never past 100%), so a new project's slide frame is all on screen.
 * Slide thumbnails in the **Slides** filmstrip update after you draw, not only after a reload.
