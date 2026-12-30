@@ -1,12 +1,14 @@
 # Roadmap after the workspace release
 
+Implemented in 0.3.0: Mermaid diagrams that stay in step with their code both ways (flowcharts, sequence diagrams, mind maps, class, ER and state diagrams) with templates and a shape palette, equations, R and Quarto code chunks, linked boards with breadcrumbs, ranked search with filters, and a browser reset. Each is described in the table below and in `NEWS.md`.
+
 Implemented in 0.2.0: the persistent vault explorer (Outline and reorderable Slides filmstrip), nested project canvases, split-view master Markdown (with Mermaid blocks, pipe tables, callouts, Clean view and Quarto `.qmd` export), flicker-free slideshow, layer-batched PowerPoint export, rendered PDF, portable project ZIP, standalone-to-deck assembly, searchable stickers, Command Palette (`Cmd/Ctrl+K`), side-by-side split editing, automatic local folder mirroring, and R `read_scratchy_project()` integration. See [Projects and slides](projects-and-slides.md).
 
-## The 0.3.0 phase: merged, not yet released
+## The 0.3.0 phase
 
-Every item below is merged into `main` (pull requests #6 to #20 in scratchy,
-and [denr-app#8](https://github.com/jossammil/denr-app/pull/8) for the denr
-sync). The version is still 0.2.0; see [Releasing 0.3.0](#releasing-030).
+Every item below was merged into `main` before the release (pull requests #6
+to #23 in scratchy, and [denr-app#8](https://github.com/jossammil/denr-app/pull/8)
+for the denr sync).
 
 Each item shipped on its own short branch and pull request into `main`. Changes to the shared editor (`srcjs/src/core/`) add optional mount options only, so denr's Sketch panel keeps working; each is checked in denr with `npm run sync-scratchy`.
 
@@ -20,16 +22,15 @@ Each item shipped on its own short branch and pull request into `main`. Changes 
 | 4 | Richer retrieval | One search module for the palette, All boards, the explorer and stickers: exact, prefix and substring matches rank above typo matches; filters `in:`, `folder:`, `label:`, `type:`, `pinned`, `updated:`; board text is searchable. |
 | 5 | Collaboration and external sharing (research) | A written comparison of static, serverless options (fragment share links, read-only HTML viewer, shared-folder sync on the mirror, peer-to-peer, handoff to presentation apps) with a recommendation for the next phase. Written: it recommends share links for one board next, then a read-only HTML export. See [Collaboration and sharing](collaboration.md). |
 
-## Releasing 0.3.0
+## Releasing a version
 
-1. Set the version to 0.3.0 in `DESCRIPTION` and `srcjs/package.json`, then
+1. Set the version in `DESCRIPTION` and `srcjs/package.json`, then
    `npm run build` and `npm run site`, and commit the rebuilt files.
-2. Rename `# scratchy (development version)` in `NEWS.md` to
-   `# scratchy 0.3.0`, and group its sections under browser and R headings,
-   as 0.2.0 does.
+2. Rename `# scratchy (development version)` in `NEWS.md` to the version, and
+   group its sections under browser and R headings, as 0.3.0 does.
 3. Run `devtools::document()`, `devtools::test()` with `NOT_CRAN=true`, and
    `R CMD check`; run every e2e suite in Chromium and WebKit.
-4. Update the opening paragraph of this page ("Implemented in 0.3.0: …").
+4. Update the opening paragraph of this page.
 5. After the merge: check R-universe builds the binaries (denr installs the
    WebAssembly one), then let denr's `update-scratchy` workflow pick up the
    new editor, or sync by hand (DEVELOPER-GUIDE.md, section 12).
@@ -49,8 +50,6 @@ Small, known gaps from the 0.3.0 work, in no particular order:
   TeX in the Equation tab (the tests drive it through the controller).
 - **Flowchart shapes.** Data, database and subroutine steps are drawn as
   plain rectangles; give them their own drawings.
-- **A rare WebKit flake** in the board-links e2e check: seen occasionally on
-  CI, not reproduced locally. Fix it when it next shows up.
 - **Declare `mermaid` in `srcjs/package.json`.** It is imported directly but
   only installed as a dependency of `@excalidraw/mermaid-to-excalidraw`.
 - **R's `exc_stickers(query =)`** still uses substring matching; it could

@@ -797,19 +797,38 @@ export class ProjectUI {
   }
   renderBar() {
     const p = this.current(),
-      n = this.node();
+      n = this.node(),
+      links = this.w.links;
+    const onBoard = !this.documentId && this.w.active,
+      canGoBack = onBoard && links.canGoBack(),
+      canLink = onBoard && Boolean(links.selected()),
+      canRun = Boolean(p?.managed && n && !this.documentId && this.w.runner?.activeHasChunks());
+    // Every save comes through here. Redraw only for a change that shows:
+    // replacing a button while it is pressed would lose the click.
+    const signature = JSON.stringify([
+      p && [p.id, p.title, Boolean(p.managed)],
+      n?.id,
+      this.documentId,
+      this.w.activeId,
+      p && links.crumbs().map((id) => [id, this.w.boards.get(id)?.title]),
+      canGoBack,
+      canLink,
+      canRun,
+      this.w.runner?.local?.label,
+    ]);
+    if (signature === this.barSignature) return;
+    this.barSignature = signature;
     this.bar.replaceChildren();
     if (!p) return;
-    const links = this.w.links;
     this.bar.append(links.breadcrumb(p.title));
-    if (!this.documentId && this.w.active) {
-      if (links.canGoBack())
+    if (onBoard) {
+      if (canGoBack)
         this.bar.append(
           Object.assign(btn("← Back", () => this.w.run(() => links.back())), {
             title: "Back along the followed links (Alt+←)",
           }),
         );
-      if (links.selected())
+      if (canLink)
         this.bar.append(
           Object.assign(btn("Link to board…", () => this.w.run(() => links.linkSelection())), {
             title: "Link the selected shape to another board",
@@ -832,7 +851,7 @@ export class ProjectUI {
         }),
       ),
       btn("Source", () => this.w.run(() => this.showMaster(p.id))),
-      ...(n && !this.documentId && this.w.runner?.activeHasChunks()
+      ...(canRun
         ? [
             Object.assign(
               btn("▶ Run R", () => this.w.run(() => this.w.runner.run())),
