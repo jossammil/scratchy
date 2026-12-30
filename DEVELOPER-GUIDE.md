@@ -160,6 +160,11 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
 - `runtime/`: R chunks. `runner.js` runs a canvas's chunks in `webr.js`
   (webR, loaded on the first Run) or `local.js` (the user's R session through
   `scratchy_connect()`), and draws their output.
+  `webr.js` takes R from `../denr/webr-<version>/` when denr is published
+  beside the site with the same webR, and otherwise from webR's CDN. R's worker
+  then runs under denr's address, so denr's service worker keeps its files, and
+  R chunks run offline once denr has been opened. When you change
+  `WEBR_VERSION`, change denr's and rumb's too, or each downloads its own.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project

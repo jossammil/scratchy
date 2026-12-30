@@ -79,7 +79,7 @@ export class ChunkRunner {
       if (!rt.started)
         this.say(
           rt instanceof WebRRuntime
-            ? "Starting R in this browser. The first start downloads webR (about 30 MB) from webr.r-wasm.org…"
+            ? "Starting R in this browser. The first start downloads R (about 30 MB)…"
             : `Connecting to ${rt.label}…`,
         );
       await rt.start();
