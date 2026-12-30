@@ -150,6 +150,15 @@ export class CommandPalette {
       },
       {
         kind: "Action",
+        title: "Send to story…",
+        subtitle: w.story.online
+          ? `Add this drawing to a story in ${w.story.peer}`
+          : "Add this drawing to a story in RUMB or Story Studio",
+        search: "send story rumb story studio slide presentation",
+        run: () => w.story.open(),
+      },
+      {
+        kind: "Action",
         title: "Back up workspace ZIP",
         subtitle: "Export all boards, projects, history and assets",
         run: () => w.backup(),

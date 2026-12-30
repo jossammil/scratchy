@@ -53,6 +53,7 @@ srcjs/                  the browser code (not in the R build)
   test-e2e/e2e.mjs      Playwright tests of the website; workspace/ and projects/ hold
                         the workspace and project suites
   tools/build-site.mjs  builds site-dist/
+  tools/sync-bridge.mjs copies the tab-pairing protocol from rumb
 site/                   the website's own files (page template, app.js, sw.template.js, icons)
 data-raw/               scripts that fetch assets and write generated data (extras-json.R)
 tests/testthat/         R tests
@@ -165,6 +166,12 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   then runs under denr's address, so denr's service worker keeps its files, and
   R chunks run offline once denr has been opened. When you change
   `WEBR_VERSION`, change denr's and rumb's too, or each downloads its own.
+- `bridge/`: *Send to story*. `story.js` pairs with a RUMB or Story Studio tab
+  (or joins the room in `?bridge=<room>`), asks for its stories and sends the
+  drawing as a `sketch` scene. `channel.js` is the protocol, and rumb has the
+  copy to edit (its `src/core/bridge-channel.js`): change it there, then run
+  `npm run sync-bridge`. scratchy lists no `actions`, so nobody offers to send
+  it anything.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project

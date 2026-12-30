@@ -16,6 +16,7 @@ import { CommandPalette } from "./palette.js";
 import { FolderMirror } from "./mirror.js";
 import { ChunkRunner } from "./runtime/runner.js";
 import { BoardLinks } from "./navigator.js";
+import { StoryBridge } from "./bridge/story.js";
 import { el, html, askText } from "./dom.js";
 import { resetBrowser, RESET_SUMMARY } from "./reset.js";
 import { renderFilterChips } from "./search.js";
@@ -56,6 +57,7 @@ const SHELL = html`
       <option value="move">Move to folder</option>
       <option value="pin">Pin / unpin</option>
       <option value="history">Version history</option>
+      <option value="story">Send to story…</option>
       <option value="trash">Move to trash</option>
     </select>
   </header>
@@ -238,6 +240,7 @@ class Workspace {
     this.mirror = new FolderMirror(this);
     this.runner = new ChunkRunner(this);
     this.links = new BoardLinks(this);
+    this.story = new StoryBridge(this);
   }
   focusedBoardId() {
     return this.splitId && this.focusedPane === "secondary" ? this.splitId : this.activeId;
@@ -288,6 +291,7 @@ class Workspace {
     if (this.state.activeDocument && this.projects.sourceTabs.includes(this.state.activeDocument))
       await this.projects.showMaster(this.state.activeDocument);
     await this.links.openHash();
+    this.story.openFromAddress();
     await this.persistLayout();
     this.installFileHandler();
     return this;
@@ -770,6 +774,7 @@ class Workspace {
   async boardAction(action, id) {
     const board = this.boards.get(id);
     if (!board) return;
+    if (action === "story") return this.story.open();
     if (await this.projects.boardAction(action, board)) return;
     const s = this.sessions.get(id);
     if (action === "history") return this.showHistory(id);

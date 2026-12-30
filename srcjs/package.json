@@ -8,6 +8,7 @@
     "build": "node build.mjs",
     "test": "node --test \"test/*.test.js\"",
     "site": "node tools/build-site.mjs",
+    "sync-bridge": "node tools/sync-bridge.mjs",
     "e2e": "node test-e2e/e2e.mjs",
     "e2e:workspace": "node test-e2e/workspace/run.mjs",
     "e2e:projects": "node test-e2e/projects/run.mjs"
