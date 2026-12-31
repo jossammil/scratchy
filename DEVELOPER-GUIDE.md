@@ -134,7 +134,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
 
 - `index.js`: tabs, the All boards collection, history, trash, backups and
   side-by-side split view (two boards, keyboard commands and exports act on
-  the focused pane). Each visited open tab keeps its own editor (and Undo);
+  the focused pane). The theme is saved only once someone picks one
+  (`themeChosen`); until then the site follows the browser. Each visited open tab keeps its own editor (and Undo);
   restored tabs mount lazily and closed ones are released. Selected boards
   in All boards can be assembled into a new slide deck.
 - `dom.js`: the `el` and `html` helpers and the themed modals that replace

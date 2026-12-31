@@ -4,6 +4,7 @@
 * The website's R chunks use the copy of R that denr publishes beside it, when it is the same version, so the two apps share one download and R chunks run offline once denr has been used. Otherwise R comes from webr.r-wasm.org as before.
 * The website's command palette opens the **Mermaid**, **Equation** and **Export** tabs.
 * `<br/>` in a Mermaid flowchart's box, group and arrow labels is a line break. It was shown as text.
+* The website follows the browser's light or dark setting until you choose one. It used to keep whichever it found on the first visit as if you had chosen it. A setting already saved stays as it is.
 
 # scratchy 0.3.0
 

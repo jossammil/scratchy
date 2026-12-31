@@ -803,6 +803,32 @@ try {
       await c.close();
     }
   });
+  await check("the site follows the browser's light or dark until one is chosen", async () => {
+    const c = await browser.newContext({ colorScheme: "dark" });
+    try {
+      const p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      const theme = () => p.evaluate(() => window.scratchy.workspace.theme);
+      const open = async (scheme) => {
+        await p.emulateMedia({ colorScheme: scheme });
+        await p.goto(url);
+        await ready(p);
+        await p.waitForFunction(() => window.scratchy.workspace.state);
+        return theme();
+      };
+      expect((await open("dark")) === "dark", "a first visit in the dark is light");
+      await add("theme-shape", p);
+      await p.evaluate(() => window.scratchy.workspace.persistLayout());
+      expect((await open("light")) === "light", "the first visit's dark was kept as if chosen");
+      // Picked in the editor, as its menu does: kept from then on.
+      await p.evaluate(() => window.scratchy.ctrl.set({ theme: "dark" }));
+      await p.waitForFunction(() => window.scratchy.workspace.theme === "dark");
+      await p.evaluate(() => window.scratchy.workspace.persistLayout());
+      expect((await open("light")) === "dark", "the choice was not kept");
+    } finally {
+      await c.close();
+    }
+  });
   await check("board links: follow, back, breadcrumbs, detail boards, relink and restore", async () => {
     const ids = await page.evaluate(async () => {
       const w = window.scratchy.workspace;

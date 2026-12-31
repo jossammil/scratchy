@@ -268,6 +268,8 @@ class Workspace {
     });
     this.errorMessage = null;
     await this.refresh();
+    // Until someone picks light or dark, follow the browser, and save nothing.
+    this.themeChosen = Boolean(this.state.theme);
     this.theme =
       this.state.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     this.root.dataset.theme = this.theme;
@@ -354,7 +356,7 @@ class Workspace {
     await this.store.layout({
       openIds: this.openIds,
       activeId: this.activeId,
-      theme: this.theme,
+      ...(this.themeChosen ? { theme: this.theme } : {}),
       ...this.projects.layout(),
     });
   }
@@ -458,6 +460,7 @@ class Workspace {
         s.timer = setTimeout(() => this.run(() => this.flush(s)), 300);
         if (this.active === s && appState.theme && appState.theme !== this.theme) {
           this.theme = appState.theme;
+          this.themeChosen = true;
           this.root.dataset.theme = this.theme;
           this.run(() => this.persistLayout());
           for (const other of this.sessions.values())
@@ -1386,6 +1389,7 @@ class Workspace {
       this.openIds = this.state.openIds;
       this.activeId = this.state.activeId;
       this.theme = this.state.theme || this.theme;
+      this.themeChosen = Boolean(this.state.theme);
       this.root.dataset.theme = this.theme;
       this.projects.restore(this.state);
       if (this.activeId) await this.activate(this.activeId);
