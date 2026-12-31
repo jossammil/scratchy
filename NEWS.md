@@ -2,6 +2,10 @@
 
 * **Send to story…** (in the website's *Board…* menu and the command palette) adds the drawing on show to a story in [RUMB](https://jossammil.github.io/rumb/) or [Story Studio](https://jossammil.github.io/story-studio/), open in another tab of the same browser. The picture is Excalidraw's own SVG, so equations, images and handwriting arrive as drawn. Nothing goes through a server.
 * The website's R chunks use the copy of R that denr publishes beside it, when it is the same version, so the two apps share one download and R chunks run offline once denr has been used. Otherwise R comes from webr.r-wasm.org as before.
+* The website's command palette opens the **Mermaid**, **Equation** and **Export** tabs.
+* `<br/>` in a Mermaid flowchart's box, group and arrow labels is a line break. It was shown as text.
+* The website follows the browser's light or dark setting until you choose one. It used to keep whichever it found on the first visit as if you had chosen it. A setting already saved stays as it is.
+* When the RUMB or Story Studio tab is already paired, **Send to story…** says with which app. A tab that was closed without disconnecting gives up its place within about 10 seconds.
 
 # scratchy 0.3.0
 

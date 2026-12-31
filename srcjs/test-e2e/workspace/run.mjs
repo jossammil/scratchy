@@ -777,6 +777,58 @@ try {
     });
     expect(deck.title === "Assembled Deck" && deck.count === 2, JSON.stringify(deck));
   });
+  await check("the palette opens Mermaid, Equation and Export; <br/> in a flowchart becomes a line break", async () => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      await p.goto(url);
+      await ready(p);
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      for (const [typed, title, tab] of [["equat", "Equation", "Equation"], ["export draw", "Export drawing", "Export"], ["flowchart", "Mermaid diagram", "Mermaid"]]) {
+        await p.keyboard.press(`${mod}+k`);
+        await p.locator("#ws-palette[open]").waitFor();
+        await p.locator("#ws-palette-input").fill(typed);
+        const first = await p.locator(".ws-palette-title").first().innerText();
+        expect(first === title, `“${typed}” finds ${first} first`);
+        await p.locator("#ws-palette-input").press("Enter");
+        await p.locator(`.exr-sidebar [role="tab"][data-state="active"]`, { hasText: tab }).waitFor({ timeout: 10000 });
+      }
+      await p.locator(".exr-sidebar textarea").first().fill('flowchart LR\n  A["Line one<br/>Line two"] -->|"yes<br>please"| B[Plain]');
+      await p.locator(".exr-sidebar").getByRole("button", { name: "Add to drawing" }).click();
+      await p.waitForFunction(() => window.scratchy.ctrl.getSceneData().elements.some((e) => e.type === "text"), null, { timeout: 30000 });
+      const texts = await p.evaluate(() => window.scratchy.ctrl.getSceneData().elements.filter((e) => e.type === "text").map((e) => e.originalText ?? e.text));
+      expect(texts.includes("Line one\nLine two") && texts.includes("yes\nplease") && texts.includes("Plain"), `labels: ${JSON.stringify(texts)}`);
+    } finally {
+      await c.close();
+    }
+  });
+  await check("the site follows the browser's light or dark until one is chosen", async () => {
+    const c = await browser.newContext({ colorScheme: "dark" });
+    try {
+      const p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      const theme = () => p.evaluate(() => window.scratchy.workspace.theme);
+      const open = async (scheme) => {
+        await p.emulateMedia({ colorScheme: scheme });
+        await p.goto(url);
+        await ready(p);
+        await p.waitForFunction(() => window.scratchy.workspace.state);
+        return theme();
+      };
+      expect((await open("dark")) === "dark", "a first visit in the dark is light");
+      await add("theme-shape", p);
+      await p.evaluate(() => window.scratchy.workspace.persistLayout());
+      expect((await open("light")) === "light", "the first visit's dark was kept as if chosen");
+      // Picked in the editor, as its menu does: kept from then on.
+      await p.evaluate(() => window.scratchy.ctrl.set({ theme: "dark" }));
+      await p.waitForFunction(() => window.scratchy.workspace.theme === "dark");
+      await p.evaluate(() => window.scratchy.workspace.persistLayout());
+      expect((await open("light")) === "dark", "the choice was not kept");
+    } finally {
+      await c.close();
+    }
+  });
   await check("board links: follow, back, breadcrumbs, detail boards, relink and restore", async () => {
     const ids = await page.evaluate(async () => {
       const w = window.scratchy.workspace;
@@ -1128,6 +1180,18 @@ try {
       await dialog.getByRole("button", { name: "Add to story" }).waitFor();
       await other.evaluate(() => window.leave());
       await dialog.locator("a").first().waitFor();
+      // One already paired says with whom.
+      const taken = "77777777-8888-9999-aaaa-bbbbbbbbbbbb";
+      await other.evaluate((r) => {
+        const ch = new BroadcastChannel(`rumb-denr-v1-${r}`);
+        const id = crypto.randomUUID();
+        ch.onmessage = ({ data: m }) => m.side === "denr" && m.type === "hello" && ch.postMessage({ type: "busy", side: "map", id, to: m.id, app: "Story Studio", peer: "DENR" });
+        window.leave = () => ch.close();
+      }, taken);
+      await dialog.getByLabel("Or paste a pairing link").fill(`${url}?bridge=${taken}`);
+      await dialog.getByLabel("Or paste a pairing link").press("Tab");
+      await dialog.getByRole("status").getByText("Story Studio is paired with DENR. Disconnect DENR first.").waitFor();
+      await other.evaluate(() => window.leave());
       const next = "88888888-9999-aaaa-bbbb-cccccccccccc";
       await play(next, { version: 1, parquet: true, story: true });
       await dialog.getByLabel("Or paste a pairing link").fill(`${url}?bridge=${next}`);

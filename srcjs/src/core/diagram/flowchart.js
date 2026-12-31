@@ -40,7 +40,8 @@ const TEXT_LINK = /^(\s*)(<)?(--|==|-\.)(?![->=.])\s*(.+?)\s*(-{2,}>|-{3,}|={2,}
 // -->, ---, -.->, ==>, <-->, --o, --x, with an optional |text|
 const PIPE_LINK = /^(\s*)([<ox])?(-{2,}|={2,}|-\.+-)([>ox])?(?:\s*\|([^|]*)\|)?/;
 
-const decodeLabel = (s) =>
+/** A label as shown: line breaks and the characters Mermaid writes as codes. */
+export const decodeLabel = (s) =>
   s
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/#quot;/g, '"')

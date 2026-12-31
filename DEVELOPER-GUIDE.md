@@ -134,7 +134,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
 
 - `index.js`: tabs, the All boards collection, history, trash, backups and
   side-by-side split view (two boards, keyboard commands and exports act on
-  the focused pane). Each visited open tab keeps its own editor (and Undo);
+  the focused pane). The theme is saved only once someone picks one
+  (`themeChosen`); until then the site follows the browser. Each visited open tab keeps its own editor (and Undo);
   restored tabs mount lazily and closed ones are released. Selected boards
   in All boards can be assembled into a new slide deck.
 - `dom.js`: the `el` and `html` helpers and the themed modals that replace
@@ -143,8 +144,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   (the `scratchy` database, `scratchy-*` caches, the service worker for the
   site's folder and `scratchy*` session keys), because the site shares its
   origin with denr. `site/app.js` offers it when the workspace can't start.
-- `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides
-  and workspace actions.
+- `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides,
+  workspace actions and the tools sidebar's Mermaid, Equation and Export tabs.
 - `search.js`: the search filters (`in:`, `folder:`, `label:`, `type:`,
   `pinned`, `updated:`) and their chips, and `searchBoards()`, on top of the
   ranked matching in `src/core/search.js` (exact title, prefix, in title, in
@@ -171,7 +172,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   drawing as a `sketch` scene. `channel.js` is the protocol, and rumb has the
   copy to edit (its `src/core/bridge-channel.js`): change it there, then run
   `npm run sync-bridge`. scratchy lists no `actions`, so nobody offers to send
-  it anything.
+  it anything. A tab pairs with one other: when the other side is taken it
+  answers `busy`, and the dialog shows `busyText()`.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project
