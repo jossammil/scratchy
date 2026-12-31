@@ -777,6 +777,32 @@ try {
     });
     expect(deck.title === "Assembled Deck" && deck.count === 2, JSON.stringify(deck));
   });
+  await check("the palette opens Mermaid, Equation and Export; <br/> in a flowchart becomes a line break", async () => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      const p = await c.newPage();
+      p.on("pageerror", (error) => errors.push(error.message));
+      await p.goto(url);
+      await ready(p);
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      for (const [typed, title, tab] of [["equat", "Equation", "Equation"], ["export draw", "Export drawing", "Export"], ["flowchart", "Mermaid diagram", "Mermaid"]]) {
+        await p.keyboard.press(`${mod}+k`);
+        await p.locator("#ws-palette[open]").waitFor();
+        await p.locator("#ws-palette-input").fill(typed);
+        const first = await p.locator(".ws-palette-title").first().innerText();
+        expect(first === title, `“${typed}” finds ${first} first`);
+        await p.locator("#ws-palette-input").press("Enter");
+        await p.locator(`.exr-sidebar [role="tab"][data-state="active"]`, { hasText: tab }).waitFor({ timeout: 10000 });
+      }
+      await p.locator(".exr-sidebar textarea").first().fill('flowchart LR\n  A["Line one<br/>Line two"] -->|"yes<br>please"| B[Plain]');
+      await p.locator(".exr-sidebar").getByRole("button", { name: "Add to drawing" }).click();
+      await p.waitForFunction(() => window.scratchy.ctrl.getSceneData().elements.some((e) => e.type === "text"), null, { timeout: 30000 });
+      const texts = await p.evaluate(() => window.scratchy.ctrl.getSceneData().elements.filter((e) => e.type === "text").map((e) => e.originalText ?? e.text));
+      expect(texts.includes("Line one\nLine two") && texts.includes("yes\nplease") && texts.includes("Plain"), `labels: ${JSON.stringify(texts)}`);
+    } finally {
+      await c.close();
+    }
+  });
   await check("board links: follow, back, breadcrumbs, detail boards, relink and restore", async () => {
     const ids = await page.evaluate(async () => {
       const w = window.scratchy.workspace;

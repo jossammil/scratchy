@@ -3,6 +3,7 @@
 import { el } from "./dom.js";
 import { tier } from "../core/search.js";
 import { parseQuery, passes, renderFilterChips } from "./search.js";
+import { SIDEBAR } from "../extras/sidebar.jsx";
 
 export class CommandPalette {
   constructor(workspace) {
@@ -111,6 +112,20 @@ export class CommandPalette {
     }
     return list;
   }
+  /** The tools sidebar's tabs that make or save something, for the drawing on show. */
+  sidebarEntries(session) {
+    return [
+      ["mermaid", "Mermaid diagram", "Write or paste Mermaid code and get editable shapes", "flowchart sequence mind map class er state insert"],
+      ["math", "Equation", "Write LaTeX and add it to the drawing", "latex tex math formula insert"],
+      ["export", "Export drawing", "PNG, SVG, animated SVG and other files", "download save image picture"],
+    ].map(([tab, title, subtitle, words]) => ({
+      kind: "Action",
+      title,
+      subtitle,
+      search: `${subtitle} ${words}`,
+      run: () => session.ctrl.api.toggleSidebar({ name: SIDEBAR, tab, force: true }),
+    }));
+  }
   entries() {
     if (this.picking) return this.boardEntries(this.picking.exclude);
     const w = this.w;
@@ -157,6 +172,7 @@ export class CommandPalette {
         search: "send story rumb story studio slide presentation",
         run: () => w.story.open(),
       },
+      ...(w.active ? this.sidebarEntries(w.active) : []),
       {
         kind: "Action",
         title: "Back up workspace ZIP",

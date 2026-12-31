@@ -143,8 +143,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   (the `scratchy` database, `scratchy-*` caches, the service worker for the
   site's folder and `scratchy*` session keys), because the site shares its
   origin with denr. `site/app.js` offers it when the workspace can't start.
-- `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides
-  and workspace actions.
+- `palette.js`: the command palette (Cmd/Ctrl+K) over boards, project slides,
+  workspace actions and the tools sidebar's Mermaid, Equation and Export tabs.
 - `search.js`: the search filters (`in:`, `folder:`, `label:`, `type:`,
   `pinned`, `updated:`) and their chips, and `searchBoards()`, on top of the
   ranked matching in `src/core/search.js` (exact title, prefix, in title, in

@@ -2,7 +2,7 @@
 // IDs as keys, so a later conversion can be merged into a drawing the user has
 // rearranged; other diagram types are drawn one way (role "static").
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
-import { parseFlowchart, UnsupportedEdit } from "./flowchart.js";
+import { decodeLabel, parseFlowchart, UnsupportedEdit } from "./flowchart.js";
 import { withTag, mergeDiagram, diagramTag, diagramsIn } from "./canvas.js";
 import { parseSequence } from "./sequence.js";
 import { layoutSequence, mergeSequence } from "./sequence-layout.js";
@@ -144,6 +144,11 @@ export async function diagramFromMermaid(code, { diagramId = newDiagramId(), fon
   const { elements: skeleton, files } = await parseMermaidToExcalidraw(code, {
     themeVariables: { fontSize: `${fontSize}px` },
   });
+  // The converter makes room for a label's <br/> but leaves it in the text.
+  for (const s of skeleton) {
+    if (typeof s.label?.text === "string") s.label = { ...s.label, text: decodeLabel(s.label.text) };
+    if (typeof s.text === "string") s.text = decodeLabel(s.text);
+  }
   let model = null;
   if (type === "flowchart") {
     try {
