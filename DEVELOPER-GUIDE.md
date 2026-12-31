@@ -172,7 +172,8 @@ The site's workspace is in `srcjs/src/workspace/`, bundled on its own into
   drawing as a `sketch` scene. `channel.js` is the protocol, and rumb has the
   copy to edit (its `src/core/bridge-channel.js`): change it there, then run
   `npm run sync-bridge`. scratchy lists no `actions`, so nobody offers to send
-  it anything.
+  it anything. A tab pairs with one other: when the other side is taken it
+  answers `busy`, and the dialog shows `busyText()`.
 - `storage.js`: the IndexedDB adapter (version 4). It keeps the legacy `kv`
   keys, migrates their drawing in one transaction, stores images once by
   SHA-256, and indexes boards by project, revisions by board and project

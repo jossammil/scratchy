@@ -1180,6 +1180,18 @@ try {
       await dialog.getByRole("button", { name: "Add to story" }).waitFor();
       await other.evaluate(() => window.leave());
       await dialog.locator("a").first().waitFor();
+      // One already paired says with whom.
+      const taken = "77777777-8888-9999-aaaa-bbbbbbbbbbbb";
+      await other.evaluate((r) => {
+        const ch = new BroadcastChannel(`rumb-denr-v1-${r}`);
+        const id = crypto.randomUUID();
+        ch.onmessage = ({ data: m }) => m.side === "denr" && m.type === "hello" && ch.postMessage({ type: "busy", side: "map", id, to: m.id, app: "Story Studio", peer: "DENR" });
+        window.leave = () => ch.close();
+      }, taken);
+      await dialog.getByLabel("Or paste a pairing link").fill(`${url}?bridge=${taken}`);
+      await dialog.getByLabel("Or paste a pairing link").press("Tab");
+      await dialog.getByRole("status").getByText("Story Studio is paired with DENR. Disconnect DENR first.").waitFor();
+      await other.evaluate(() => window.leave());
       const next = "88888888-9999-aaaa-bbbb-cccccccccccc";
       await play(next, { version: 1, parquet: true, story: true });
       await dialog.getByLabel("Or paste a pairing link").fill(`${url}?bridge=${next}`);

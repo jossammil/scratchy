@@ -5,6 +5,7 @@
 * The website's command palette opens the **Mermaid**, **Equation** and **Export** tabs.
 * `<br/>` in a Mermaid flowchart's box, group and arrow labels is a line break. It was shown as text.
 * The website follows the browser's light or dark setting until you choose one. It used to keep whichever it found on the first visit as if you had chosen it. A setting already saved stays as it is.
+* When the RUMB or Story Studio tab is already paired, **Send to story…** says with which app. A tab that was closed without disconnecting gives up its place within about 10 seconds.
 
 # scratchy 0.3.0
 

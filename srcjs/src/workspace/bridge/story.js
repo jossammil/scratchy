@@ -4,6 +4,7 @@
 // tabs is rumb's file, channel.js (npm run sync-bridge).
 import {
   bridgeUrl,
+  busyText,
   isBridgeRoom,
   openBridgeChannel,
   parseBridgeRoom,
@@ -67,7 +68,14 @@ export class StoryBridge {
         this.w.renderStatus();
         this.onChange?.();
       },
-      { capabilities: CAPABILITIES },
+      {
+        capabilities: CAPABILITIES,
+        onBusy: (who) => {
+          if (who) this.w.notice = busyText(who);
+          this.w.renderStatus();
+          this.onChange?.();
+        },
+      },
     );
   }
   disconnect() {
@@ -169,7 +177,10 @@ export class StoryBridge {
       send.hidden = !this.online;
       send.disabled = true;
       if (!this.online) {
-        status.textContent = "Open RUMB (maps and stories) or Story Studio, then come back to this tab.";
+        const busy = this.channel?.busy;
+        status.textContent = busy
+          ? busyText(busy)
+          : "Open RUMB (maps and stories) or Story Studio, then come back to this tab.";
         return;
       }
       const caps = this.channel.peerCapabilities;
